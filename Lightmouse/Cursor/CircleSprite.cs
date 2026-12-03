@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using Lightmouse.Configuration;
 using Lightmouse.Rendering;
 
@@ -12,7 +13,8 @@ namespace Lightmouse.Cursor;
 /// operations a pixel), since the colour has its own clock. Rings (ring, pulse, ripple) are drawn along one line and
 /// spread round (<see cref="CircleRaster.RenderRings"/>), about ten times cheaper. Turning one drawing instead was tried:
 /// 0.4-0.8 ms a frame at the same sharpness, hardly cheaper than drawing a frame, while a kept frame costs nothing to
-/// show. Use one instance from one thread. BCL only, tested.
+/// show. One thread draws (<see cref="At"/>); others may read the kept frames (<see cref="KeptImage"/>,
+/// <see cref="KeptRecolorable"/>), for the overlay. BCL only, tested.
 /// </summary>
 public sealed class CircleSprite
 {
@@ -66,6 +68,16 @@ public sealed class CircleSprite
     /// <summary>Memory the kept frames take.</summary>
     public long Bytes { get; private set; }
 
+    /// <summary>The colour turns: frames are kept recolourable (<see cref="KeptRecolorable"/>).</summary>
+    public bool CyclesColor => cycles;
+
+    /// <summary>A kept frame (without colour cycling), or null if not drawn yet. Safe from any thread.</summary>
+    public CursorImage? KeptImage(int index) => index >= 0 && index < images.Length ? Volatile.Read(ref images[index]) : null;
+
+    /// <summary>A kept frame (with colour cycling), or null if not drawn yet. Safe from any thread.</summary>
+    public RecolorableFrame? KeptRecolorable(int index) =>
+        index >= 0 && index < recolorable.Length ? Volatile.Read(ref recolorable[index]) : null;
+
     /// <summary>The frame of the loop at a time on the animation clock.</summary>
     public int IndexAt(double seconds)
     {
@@ -95,7 +107,8 @@ public sealed class CircleSprite
         if (!cycles) {
             if (images[index] is not { } image) {
                 Draw(index);
-                image = images[index] = planes.ToImage(s.Color);
+                image = planes.ToImage(s.Color);
+                Volatile.Write(ref images[index], image);
                 Bytes += image.Bgra.Length;
             }
 
@@ -104,7 +117,8 @@ public sealed class CircleSprite
 
         if (recolorable[index] is not { } frame) {
             Draw(index);
-            frame = recolorable[index] = new RecolorableFrame(planes);
+            frame = new RecolorableFrame(planes);
+            Volatile.Write(ref recolorable[index], frame);
             Bytes += frame.Bytes;
         }
 

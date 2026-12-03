@@ -119,6 +119,41 @@ public sealed class RecolorableFrame
 
         return new CursorImage(Size, Size, bgra, Hot, Hot);
     }
+
+    /// <summary>
+    /// The frame as two images to draw one over the other, so that a graphics card can recolour it by tinting:
+    /// <c>Others</c> (outline, fill and the like) underneath, then <c>Main</c>, white wherever the main colour is, tinted
+    /// with it. Together they are exactly <see cref="ToImage"/> with that colour: over Others, Main adds m × colour and
+    /// covers what is under it by m, so Others holds the other colours divided by (1 - m).
+    /// </summary>
+    public (CursorImage Others, CursorImage Main) Layers()
+    {
+        var rest = new byte[Size * Size * 4];
+        var main = new byte[Size * Size * 4];
+        for (int i = 0, p = 0; p < packed.Length; i++, p += 5) {
+            int m = packed[p];
+            int a = packed[p + 4];
+            if (m > 0) {
+                main[i * 4] = 255;
+                main[i * 4 + 1] = 255;
+                main[i * 4 + 2] = 255;
+                main[i * 4 + 3] = (byte)m;
+            }
+
+            var restAlpha = a - m; // over the main layer's 1 - m: (a - m) / (1 - m) of what is left
+            if (restAlpha <= 0 || m >= 255) {
+                continue;
+            }
+
+            var inverse = 1f / restAlpha;
+            rest[i * 4] = Pixels.ToByte(packed[p + 3] * inverse);
+            rest[i * 4 + 1] = Pixels.ToByte(packed[p + 2] * inverse);
+            rest[i * 4 + 2] = Pixels.ToByte(packed[p + 1] * inverse);
+            rest[i * 4 + 3] = Pixels.ToByte(restAlpha / (255f - m));
+        }
+
+        return (new CursorImage(Size, Size, rest, Hot, Hot), new CursorImage(Size, Size, main, Hot, Hot));
+    }
 }
 
 /// <summary>Writing straight-alpha pixels into BGRA bytes.</summary>

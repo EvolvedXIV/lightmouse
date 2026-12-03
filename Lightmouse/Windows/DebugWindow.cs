@@ -141,7 +141,9 @@ internal sealed class DebugWindow : Window
             : shown == c.OsArrow ? "Windows shows its own arrow (over a plugin window?)"
             : shown == 0 ? "no cursor is showing"
             : "no cursor frame is showing yet";
-        return $"over the game (ImGui works it out afresh every game frame: {plugin.Overlay.CircleDraws} so far), because {why}";
+        var o = plugin.Overlay;
+        return $"over the game, because {why}: game frames from kept frames {o.KeptDraws} ({o.TexturesMade} textures), " +
+               $"as ImGui shapes {o.ShapeDraws} (until a frame is kept, or too big)";
     }
 
     private string Describe()

@@ -127,6 +127,53 @@ public class CircleSpriteTests
     }
 
     [Fact]
+    public void TintingTwoLayersRecoloursExactly()
+    {
+        // What a graphics card does with RecolorableFrame.Layers: Others, then Main tinted with the colour, straight
+        // alpha "over". It must give the same pixels as recolouring on the CPU.
+        foreach (var style in new[] { CircleStyle.Ring, CircleStyle.Comet, CircleStyle.Orbit }) {
+            var s = new CircleSettings
+            {
+                Style = style, ColorCycle = true, OutlineWidth = 2f, FillColor = new Vector4(0.2f, 0.4f, 1f, 0.3f), Glow = 8f,
+            };
+            var sprite = new CircleSprite(s);
+            sprite.At(0.3);
+            var frame = sprite.KeptRecolorable(sprite.IndexAt(0.3))!;
+            Assert.NotNull(frame);
+            var (others, main) = frame.Layers();
+            foreach (var color in new[] { new Vector4(1f, 0f, 0f, 1f), new Vector4(0.1f, 0.8f, 0.5f, 1f) }) {
+                var expected = frame.ToImage(color);
+                var worst = 0f;
+                for (var y = 0; y < expected.Height; y++) {
+                    for (var x = 0; x < expected.Width; x++) {
+                        var under = others.PixelRgba(x, y);
+                        var top = main.PixelRgba(x, y) * new Vector4(color.X, color.Y, color.Z, 1f);
+                        var a = top.W + under.W * (1f - top.W);
+                        var rgb = new Vector3(top.X, top.Y, top.Z) * top.W + new Vector3(under.X, under.Y, under.Z) * under.W * (1f - top.W);
+                        var want = expected.PixelRgba(x, y);
+                        worst = MathF.Max(worst, MathF.Abs(a - want.W));
+                        worst = MathF.Max(worst, (rgb - new Vector3(want.X, want.Y, want.Z) * want.W).Length() / 1.732f);
+                    }
+                }
+
+                Assert.True(worst * 255f <= 2.5f, $"{style}: {worst * 255f:0.0} levels off");
+            }
+        }
+    }
+
+    [Fact]
+    public void KeptFramesCanBeReadOnceDrawn()
+    {
+        var sprite = new CircleSprite(new CircleSettings { Style = CircleStyle.Comet });
+        Assert.Null(sprite.KeptImage(3));
+        var image = sprite.At(sprite.TimeOf(3) + 1e-7);
+        Assert.Same(image, sprite.KeptImage(3));
+        Assert.Null(sprite.KeptRecolorable(3));
+        Assert.Null(sprite.KeptImage(-1));
+        Assert.Null(sprite.KeptImage(sprite.Count));
+    }
+
+    [Fact]
     public void SlowSpeedsKeepThirtyFramesASecond()
     {
         var comet = new CircleSprite(new CircleSettings { Style = CircleStyle.Comet, Speed = 0.1f });

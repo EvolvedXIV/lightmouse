@@ -77,6 +77,7 @@ public sealed class Plugin : IDalamudPlugin
 
         configWindow.SaveIfNeeded(force: true);
         configWindow.Dispose();
+        Overlay.Dispose();
 
         // Unhook and give the game its own arrow back, on the game window's thread (SetCursor works per thread).
         try {

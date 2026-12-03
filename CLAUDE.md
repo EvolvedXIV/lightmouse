@@ -53,8 +53,12 @@ How it works:
   each framework update into a `GameSnapshot`; `RotationTracker` (tested) says the camera is turning when a button is
   held and the chosen rotation signal is on (default: the game hid its cursor), anchored where the button went down.
 - **Overlay** (`Rendering/`): `CircleGeometry` (tested) gives each style's arcs and dots at a time; `OverlayRenderer`
-  strokes them (glow, outline, colour) with ImGui; `Overlay` draws the dot, and the circle when Windows isn't showing a
-  cursor frame with it, on the foreground draw list. `CircleVisibility` (tested) fades it by `VisibilityRules` (in
+  strokes them (glow, outline, colour) with ImGui. `Overlay` draws the dot, and the circle when Windows isn't showing a
+  cursor frame with it (camera turning, plugin windows, too big), on the foreground draw list. It draws the circle from
+  the cursor's kept frames (`CursorReplacer.Sprite`) as textures, so it looks the same and costs one image a frame.
+  With colour cycling each frame is two textures, `RecolorableFrame.Layers` (tested: exact): the other colours, then
+  white tinted with the moment's colour. It asks the worker for any frame not kept yet (`WantCircleAt`) and draws
+  `OverlayRenderer`'s shapes meanwhile, and always for a circle too big for a cursor. `CircleVisibility` (tested) fades it by `VisibilityRules` (in
   `Configuration/Settings.cs`, tested): situations combine with OR, the camera and movement filters with AND.
 - `/lightmouse debug` (`Windows/DebugWindow.cs`) shows everything the game reports about the mouse, the handles the
   game passed to `SetCursor` (with "Use as arrow" to pick one for the session), the cursor slots, and lets the rotation
