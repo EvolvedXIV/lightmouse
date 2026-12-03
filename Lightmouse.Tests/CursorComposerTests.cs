@@ -182,33 +182,19 @@ public class CursorComposerTests
     }
 
     [Fact]
-    public void FramesAreQuickEnoughForThirtyASecond()
+    public void DrawingAFrameIsQuickEnough()
     {
-        var arrow = Arrow();
         foreach (var style in Enum.GetValues<CircleStyle>()) {
             var s = new CircleSettings { Style = style };
-            CursorComposer.Compose(arrow, s, 0, 1f); // warm up
+            CursorComposer.DrawCircle(s, 0); // warm up
             var watch = Stopwatch.StartNew();
             const int frames = 30;
             for (var i = 0; i < frames; i++) {
-                CursorComposer.Compose(arrow, s, i / 30.0, 1f);
+                CursorComposer.DrawCircle(s, i / 30.0);
             }
 
             var ms = watch.Elapsed.TotalMilliseconds / frames;
-            var circle = CursorComposer.DrawCircle(s, 0.3);
-            watch.Restart();
-            for (var i = 0; i < frames; i++) {
-                CursorComposer.Combine(circle, arrow, i / (float)frames);
-            }
-
-            var combineMs = watch.Elapsed.TotalMilliseconds / frames;
-            output.WriteLine($"{style}: pasting a cursor on a kept circle (a new cursor's frame, a fade) {combineMs:0.000} ms");
-            Assert.True(combineMs < ms, $"{style}: combining ({combineMs:0.00} ms) should be cheaper than drawing ({ms:0.00} ms)");
-            var loop = FrameLoop.For(s, 180);
-            s.ColorCycle = true;
-            var cycling = FrameLoop.For(s, 180);
-            output.WriteLine($"{style}: {ms:0.00} ms per frame; a loop is {loop.Count} frames ({loop.Count * ms:0} ms once), " +
-                             $"{cycling.Count} with colour cycling ({cycling.Count * ms:0} ms once)");
+            output.WriteLine($"{style}: drawing a frame pixel by pixel {ms:0.00} ms");
             Assert.True(ms < 15, $"{style} takes {ms:0.0} ms per frame");
         }
     }

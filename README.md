@@ -8,12 +8,13 @@ follow.
 - **Cursor colours.** Recolour the game's arrow: fill colour, outline colour and width, size (or the same size as the
   game's arrow), shape (classic, slim, dart) and a soft shadow. It stays a real hardware cursor, so it moves without
   any lag. The other cursors (attack, talk, hand and so on) stay the game's own.
-- **Rotation dot.** While you hold the left or right button to turn the camera, the game hides the cursor. Lightmouse
+- **Camera dot.** While you hold the left or right button to turn the camera, the game hides the cursor. Lightmouse
   shows a dot where you pressed, with its own size and colours.
 - **Animated circle.** A circle around the cursor in one of eight styles: still ring, pulse, spinning dashes, ripple,
-  comet, orbiting dots, twin arcs or prism. Radius, thickness, speed, colour (or a colour cycle), outline, a
-  see-through fill and a glow are all adjustable, and eight presets get you started. It is drawn into the hardware
-  cursor, so it stays exactly on the pointer however fast the mouse moves (it can also be drawn as an overlay).
+  comet, orbiting dots, twin arcs or prism. Radius, thickness, speed (0 keeps it still), colour (or a colour cycle at
+  its own speed), outline, a see-through fill and a glow are all adjustable, and eight presets get you started. It is
+  drawn into the hardware cursor, so it stays exactly on the pointer however fast the mouse moves; a circle too big for
+  a cursor (256 px across) is drawn over the game instead.
 - **When the circle shows.** Always, or only in combat, out of combat, in a duty, in PvP or with your weapon drawn (any
   of those ticked); hidden while turning the camera, or only then; and optionally only for a few seconds after the
   mouse moves. Dalamud hides it in cutscenes, in GPose and while the game's UI is hidden.

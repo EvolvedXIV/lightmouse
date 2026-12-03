@@ -31,11 +31,13 @@ public enum CursorStatus
 /// Changes the hardware cursor the game shows. The game sets its cursor with Windows' SetCursor (Dalamud hooks the same
 /// import; the hooks chain), so this hooks it too and passes another handle:
 /// <list type="bullet">
-/// <item>With the circle as part of the cursor: images of the game's cursor (or Lightmouse's arrow) with the circle
-/// around its hotspot, stepped through with SetCursor about 30 times a second, so the circle moves with the pointer
-/// exactly. The animation repeats (<see cref="FrameLoop"/>), so a worker thread draws the circle for each frame of one
-/// loop once and keeps it; each of the game's cursors gets its loop of frames by pasting the cursor on top, and a fade
-/// by scaling the circle's transparency, neither drawing again.</item>
+/// <item>With the circle as part of the cursor (whenever it fits): images of the game's cursor (or Lightmouse's arrow)
+/// with the circle around its hotspot, stepped through with SetCursor about 30 times a second, so the circle moves with
+/// the pointer exactly. A worker thread makes them from a <see cref="CircleSprite"/>, which draws each frame of the
+/// circle's loop once and keeps it (recolourable when the colour cycles). When the animation repeats soon enough
+/// (<see cref="FrameLoop"/>) the cursor frames of a loop are also made once for each of the game's cursors and kept;
+/// otherwise (colour cycling on a moving circle, a slow speed) and while fading, each is made from the kept circle as it
+/// shows: pasting the cursor on it, no drawing.</item>
 /// <item>Otherwise, for the game's arrow only: Lightmouse's arrow, drawn from the settings.</item>
 /// </list>
 /// Null (hidden cursor) always passes through. The game's arrow is Windows' own arrow with "Hardware Cursor: OS
@@ -85,7 +87,9 @@ internal sealed unsafe class CursorReplacer : IDisposable
     private readonly Thread worker;
     private readonly AutoResetEvent wake = new(false);
     private volatile bool stopping;
-    private volatile bool forgetCircles;      // the circle is off: the worker drops the circle frames it keeps
+    private volatile bool forgetSprite;       // the circle is off: the worker drops what it keeps for drawing it
+    private volatile CircleSprite? sprite;    // the worker's, for the current look; the overlay reads its kept frames
+    private volatile OverlayWish? overlayWish; // a frame the overlay wants that isn't kept yet
     private bool loggedWorkerError;
     private long circlesDrawn;
     private long framesMade;
@@ -130,11 +134,35 @@ internal sealed unsafe class CursorReplacer : IDisposable
     public long Replaced { get; private set; }
     public long FramesShown { get; private set; }
 
-    /// <summary>Circle frames drawn so far (the costly part): stops going up once a loop is drawn.</summary>
+    /// <summary>Frames of the circle drawn so far (the costly part): each frame of a look's loop once, then no more.</summary>
     public long CirclesDrawn => Interlocked.Read(ref circlesDrawn);
 
-    /// <summary>Cursor frames made from drawn circles so far: once per frame of each cursor's loop, and for each fade.</summary>
+    /// <summary>The circle frames kept for the current look; null when none.</summary>
+    public CircleFrameStats? CircleFrames { get; private set; }
+
+    /// <summary>
+    /// The kept circle frames for the current look, or null: the overlay draws them too, so the circle looks the same
+    /// and costs nothing to draw while the camera turns. Only read the kept frames from other threads.
+    /// </summary>
+    public CircleSprite? Sprite => sprite;
+
+    /// <summary>Asks the worker for the circle frame at a time on the animation clock (for the overlay); any thread.</summary>
+    public void WantCircleAt(CircleSettings circle, double seconds)
+    {
+        if (overlayWish is null) {
+            overlayWish = new OverlayWish(circle.Clone(), seconds);
+            wake.Set();
+        }
+    }
+
+    /// <summary>Cursor frames made so far: once per frame of each cursor's kept loop, or one per frame shown when live.</summary>
     public long FramesMade => Interlocked.Read(ref framesMade);
+
+    /// <summary>Frames are being made as they show (fading, colour cycling on a moving circle, a slow speed).</summary>
+    public bool LiveFrames { get; private set; }
+
+    /// <summary>Chosen in the debug window for this session: draw the circle over the game, never in the cursor.</summary>
+    public bool OverlayOnly { get; set; }
 
     /// <summary>The loops of frames kept, for the debug window.</summary>
     public FrameCacheStats CacheStats { get; private set; } = new(0, 0, 0, 0);
@@ -296,33 +324,39 @@ internal sealed unsafe class CursorReplacer : IDisposable
         return true;
     }
 
-    // The circle as part of the cursor: show the frame of the loop for whatever cursor the game wants, drawing each frame
-    // once (on the worker thread); while fading, frames drawn as they are needed.
+    // The circle as part of the cursor: show the frame for whatever cursor the game wants. A loop that repeats soon enough
+    // is made once (on the worker thread) and kept; otherwise, and while fading, frames are made as they show.
     private void UpdateFrames(CircleSettings circle, float alpha)
     {
         CollectDrawn();
-        if (!circle.Enabled || !circle.PartOfCursor) {
+        // Off or too big for a cursor: nothing kept. Too big, or the overlay chosen in the debug window: the overlay draws
+        // it (whole), from the kept circle frames when they fit.
+        forgetSprite = !circle.Enabled || !CursorComposer.Fits(circle);
+        if (forgetSprite || OverlayOnly) {
             StopShowing();
             ClearLoops();
-            forgetCircles = true;
+            LiveFrames = false;
             return;
         }
 
-        forgetCircles = false;
-
         var requested = lastRequested;
         if (alpha <= 0f || requested == 0) {
-            StopShowing(); // the loops drawn so far stay: the circle comes back
+            StopShowing(); // the loops made so far stay: the circle comes back
+            LiveFrames = false;
             return;
         }
 
         var arrow = replacing && ourImage is not null && IsGameArrow(requested) ? ourImage : null;
-        if (alpha < 1f) {
+        LiveFrames = alpha < 1f || LoopOf(circle).Live;
+        if (LiveFrames) {
             fill = null;
-            var wasIdle = request is null;
-            request = new FrameRequest(requested, arrow, circle.Clone(), alpha);
-            if (wasIdle) {
-                wake.Set();
+            if (request is not { } wanted || wanted.Base != requested || !ReferenceEquals(wanted.OurArrow, arrow)
+                || wanted.Alpha != alpha || wanted.Look != circle.Look) {
+                var wasIdle = request is null;
+                request = new FrameRequest(requested, arrow, circle.Clone(), alpha);
+                if (wasIdle) {
+                    wake.Set();
+                }
             }
 
             var live = Interlocked.Exchange(ref published, null);
@@ -512,26 +546,25 @@ internal sealed unsafe class CursorReplacer : IDisposable
 
     private void WorkerLoop()
     {
-        // The circle alone for each frame of the loop for one look: the costly part, drawn once and kept while the look
-        // stays the same, whichever cursor it goes with and however faded.
-        var circlesLook = default(CircleLook?);
-        var circlesLoop = default(FrameLoop);
-        var circles = Array.Empty<CursorImage?>();
-        CursorImage CircleAt(CircleSettings circle, FrameLoop frames, int index)
+        // The circle for the current look: each frame of its loop drawn once and kept (recoloured when the colour cycles),
+        // whichever cursor it goes with and however faded.
+        var counted = 0;
+        CursorImage CircleAt(CircleSettings circle, double seconds)
         {
-            var look = circle.Look;
-            if (circlesLook != look || circlesLoop != frames) {
-                circlesLook = look;
-                circlesLoop = frames;
-                circles = new CursorImage?[frames.Count];
+            var kept = sprite;
+            if (kept is null || kept.Look != circle.Look) {
+                kept = sprite = new CircleSprite(circle);
+                counted = 0;
             }
 
-            if (circles[index] is not { } drawnCircle) {
-                drawnCircle = circles[index] = CursorComposer.DrawCircle(circle, frames.TimeOf(index));
-                Interlocked.Increment(ref circlesDrawn);
+            var image = kept.At(seconds);
+            if (kept.Drawn != counted) {
+                Interlocked.Add(ref circlesDrawn, kept.Drawn - counted);
+                counted = kept.Drawn;
+                CircleFrames = new CircleFrameStats(kept.Drawn, kept.Count, kept.Seconds, kept.Bytes);
             }
 
-            return drawnCircle;
+            return image;
         }
 
         var images = new Dictionary<nint, CursorImage?>();
@@ -553,13 +586,29 @@ internal sealed unsafe class CursorReplacer : IDisposable
         }
 
         while (!stopping) {
+            // The overlay's wish first: it is drawing the circle the slow way until the frame is kept.
+            if (Interlocked.Exchange(ref overlayWish, null) is { } wish) {
+                try {
+                    CircleAt(wish.Circle, wish.Seconds);
+                }
+                catch (Exception e) {
+                    if (!loggedWorkerError) {
+                        loggedWorkerError = true;
+                        Service.Log.Error(e, "Drawing a circle frame failed");
+                    }
+                }
+
+                continue;
+            }
+
             var live = request;
             var loop = fill;
             var index = live is null && loop is { Discarded: false } ? loop.TakeNext() : -1;
             if (live is null && index < 0) {
-                if (forgetCircles && circlesLook is not null) {
-                    circlesLook = null;
-                    circles = [];
+                if (forgetSprite && sprite is not null) {
+                    sprite = null;
+                    counted = 0;
+                    CircleFrames = null;
                 }
 
                 wake.WaitOne(250);
@@ -568,9 +617,7 @@ internal sealed unsafe class CursorReplacer : IDisposable
 
             try {
                 if (live is not null) {
-                    // A fade: the kept circle at this alpha, no drawing.
-                    var frames = LoopOf(live.Circle);
-                    var circle = CircleAt(live.Circle, frames, frames.IndexAt(clock.Elapsed.TotalSeconds));
+                    var circle = CircleAt(live.Circle, clock.Elapsed.TotalSeconds);
                     var image = CursorComposer.Combine(circle, ImageOf(live.Base, live.OurArrow), live.Alpha);
                     var handle = HardwareCursor.Create(image);
                     Interlocked.Increment(ref framesMade);
@@ -584,7 +631,7 @@ internal sealed unsafe class CursorReplacer : IDisposable
                     wake.WaitOne(FrameMilliseconds);
                 }
                 else {
-                    var circle = CircleAt(loop!.Circle, loop.Frames, index);
+                    var circle = CircleAt(loop!.Circle, loop.Frames.TimeOf(index));
                     var image = CursorComposer.Combine(circle, ImageOf(loop.Base, loop.OurArrow), 1f);
                     var handle = HardwareCursor.Create(image);
                     Interlocked.Increment(ref framesMade);
@@ -729,7 +776,12 @@ internal sealed unsafe class CursorReplacer : IDisposable
         }
     }
 
-    private sealed record FrameRequest(nint Base, CursorImage? OurArrow, CircleSettings Circle, float Alpha);
+    private sealed record OverlayWish(CircleSettings Circle, double Seconds);
+
+    private sealed record FrameRequest(nint Base, CursorImage? OurArrow, CircleSettings Circle, float Alpha)
+    {
+        public CircleLook Look { get; } = Circle.Look;
+    }
 
     private readonly record struct CursorKey(ArrowShape Shape, float Size, float Outline, Vector4 Fill, Vector4 OutlineColor, bool Shadow);
 }

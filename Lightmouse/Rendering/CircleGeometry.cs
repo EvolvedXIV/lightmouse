@@ -26,23 +26,15 @@ public static class CircleGeometry
     /// <summary>Animation time (seconds × speed) for one turn: the shapes turn 0.6 times a second at speed 1.</summary>
     private const double TurnTime = 5.0 / 3.0;
 
-    /// <summary>Animation time for the hue to go round once with colour cycling (60° a second at speed 1).</summary>
+    /// <summary>Seconds for the hue to go round once with colour cycling at <see cref="CircleSettings.ColorCycleSpeed"/> 1.</summary>
     public const double HueCycle = 6.0;
 
     /// <summary>
-    /// Animation time (seconds × speed) after which the circle looks exactly the same again, so one loop of frames can be
-    /// drawn once and shown over and over; 0 if it never changes. With colour cycling, a whole number of the shapes'
-    /// loops close to <see cref="HueCycle"/>, and the hue goes round once per loop.
+    /// Animation time (seconds × speed) after which the shapes look exactly the same again, so one loop of frames can be
+    /// drawn once and shown over and over; 0 if they never change. Colour cycling has its own clock
+    /// (<see cref="HueLoopSeconds"/>).
     /// </summary>
-    public static double LoopLength(CircleSettings s)
-    {
-        var shapes = ShapeLoop(s.Style, Math.Max(1, s.Count));
-        if (!s.ColorCycle || s.Style == CircleStyle.Prism) { // Prism has its own hues: cycling doesn't change it
-            return shapes;
-        }
-
-        return shapes <= 0 ? HueCycle : shapes * Math.Max(1.0, Math.Round(HueCycle / shapes));
-    }
+    public static double LoopLength(CircleSettings s) => s.Speed > 0f ? ShapeLoop(s.Style, Math.Max(1, s.Count)) : 0;
 
     // Each style repeats once it has turned onto itself: the dashes, dots and ripples are alike, so a fraction of a turn.
     private static double ShapeLoop(CircleStyle style, int count) => style switch
@@ -67,6 +59,15 @@ public static class CircleGeometry
         return t < 0 ? t + loop : t;
     }
 
+    /// <summary>Whether the colour turns: the prism has its own hues, so cycling doesn't change it.</summary>
+    public static bool CyclesColor(CircleSettings s) => s.ColorCycle && s.Style != CircleStyle.Prism;
+
+    /// <summary>Seconds for the hue to go round once; 0 if it doesn't turn.</summary>
+    public static double HueLoopSeconds(CircleSettings s) => CyclesColor(s) ? HueCycle / s.ColorCycleSpeed : 0;
+
+    /// <summary>Whether the style is whole rings (ring, pulse, ripple): the same all the way round, so cheap to draw.</summary>
+    public static bool IsRings(CircleStyle style) => style is CircleStyle.Ring or CircleStyle.Pulse or CircleStyle.Ripple;
+
     public static void Build(CircleSettings s, double seconds, List<CircleArc> arcs, List<CircleDot> dots)
     {
         arcs.Clear();
@@ -75,7 +76,7 @@ public static class CircleGeometry
         var r = s.Radius;
         var w = s.Thickness;
         var t = (float)LoopTime(s, seconds);
-        var rot = t * MathF.PI * 1.2f;               // 0.6 turns per second at speed 1
+        var rot = t * MathF.PI * 1.2f; // 0.6 turns per second at speed 1
 
         switch (s.Style) {
             case CircleStyle.Ring:
@@ -154,7 +155,7 @@ public static class CircleGeometry
 
     /// <summary>The ring's colour at a moment: its own, or turning through the hues when colour cycling is on.</summary>
     public static Vector4 BaseColor(CircleSettings s, double seconds) =>
-        s.ColorCycle ? ColorMath.HueShift(s.Color, (float)(360.0 * LoopTime(s, seconds) / LoopLength(s))) : s.Color;
+        CyclesColor(s) ? ColorMath.HueShift(s.Color, (float)(seconds * s.ColorCycleSpeed * (360.0 / HueCycle) % 360.0)) : s.Color;
 
     /// <summary>Line segments to use for an arc, so that each is about 2.5 pixels long.</summary>
     public static int Segments(CircleArc arc) =>

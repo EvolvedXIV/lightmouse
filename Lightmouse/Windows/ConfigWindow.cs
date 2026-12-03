@@ -12,7 +12,7 @@ using Lightmouse.Rendering;
 
 namespace Lightmouse.Windows;
 
-/// <summary>The settings window: one tab each for the cursor, the rotation dot and the circle, each with a preview.</summary>
+/// <summary>The settings window: one tab each for the cursor, the camera dot and the circle, each with a preview.</summary>
 internal sealed class ConfigWindow : Window, IDisposable
 {
     private static readonly (ArrowShape Value, string Name)[] Shapes =
@@ -99,7 +99,7 @@ internal sealed class ConfigWindow : Window, IDisposable
                     }
                 }
 
-                using (var tab = ImRaii.TabItem("Rotation dot")) {
+                using (var tab = ImRaii.TabItem("Camera dot")) {
                     if (tab) {
                         changed |= DrawDotTab();
                     }
@@ -261,6 +261,7 @@ internal sealed class ConfigWindow : Window, IDisposable
             changed |= Widgets.Slider("Radius", ref s.Radius, CircleSettings.MinRadius, CircleSettings.MaxRadius, "%.0f px");
             changed |= Widgets.Slider("Thickness", ref s.Thickness, CircleSettings.MinThickness, CircleSettings.MaxThickness);
             changed |= Widgets.Slider("Speed", ref s.Speed, CircleSettings.MinSpeed, CircleSettings.MaxSpeed, "%.1fx");
+            Widgets.HelpMarker("How fast it turns (or pulses, or ripples). 0 keeps it still.");
             if (CircleSettings.UsesCount(s.Style)) {
                 var label = s.Style switch
                 {
@@ -275,7 +276,12 @@ internal sealed class ConfigWindow : Window, IDisposable
                 changed |= Widgets.Color("Colour", ref s.Color);
                 ImGui.SameLine();
                 changed |= ImGui.Checkbox("Colour cycle", ref s.ColorCycle);
-                Widgets.HelpMarker("Turns the colour through every hue over time.");
+                Widgets.HelpMarker("Turns the colour through every hue over time, at its own speed.");
+                if (s.ColorCycle) {
+                    changed |= Widgets.Slider("Cycle speed", ref s.ColorCycleSpeed, CircleSettings.MinColorSpeed,
+                                              CircleSettings.MaxColorSpeed, "%.1fx");
+                    Widgets.HelpMarker("How fast the colour turns through the hues: at 1x, once every 6 seconds. Not tied to the speed above.");
+                }
             }
 
             changed |= Widgets.Color("Outline colour", ref s.OutlineColor);
@@ -286,13 +292,10 @@ internal sealed class ConfigWindow : Window, IDisposable
                                      "A see-through disc inside the ring. Raise its transparency slider (the bar on the right of the colour picker) to show it.");
             changed |= Widgets.Slider("Glow", ref s.Glow, 0f, CircleSettings.MaxGlow, "%.0f px");
 
-            changed |= ImGui.Checkbox("Part of the mouse cursor (no lag)", ref s.PartOfCursor);
-            Widgets.HelpMarker("Draws the circle into the hardware cursor, so it stays exactly on the pointer however fast the mouse " +
-                               "moves. Off: drawn over the game like a window, which trails a fast pointer a little. While the camera " +
-                               "turns and over plugin windows it is drawn the second way. Each frame of the animation is drawn " +
-                               "once and then reused.");
-            if (s.PartOfCursor && s.Extent * 2f > Cursor.CursorComposer.MaxSize) {
-                ImGui.TextColored(ImGuiColors.DalamudYellow, $"Too big for a cursor ({Cursor.CursorComposer.MaxSize} px): the edges are cut off.");
+            if (!Cursor.CursorComposer.Fits(s)) {
+                ImGui.TextColored(ImGuiColors.DalamudYellow,
+                                  $"Too big to be part of the mouse cursor ({Cursor.CursorComposer.MaxSize} px across): drawn over the game " +
+                                  "instead, which trails a fast pointer a little. A smaller radius or glow fixes that.");
             }
 
             Widgets.SectionHeader("Preview");

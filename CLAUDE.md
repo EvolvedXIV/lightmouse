@@ -24,27 +24,41 @@ How it works:
   Never read `Cursor.CursorNames`: in game its entries are not valid pointers, and `CStringPointer.ToString()` threw
   (NullReferenceException) in the framework update, which kept 0.1.0 and 0.1.1 from changing the cursor at all.
   `CursorReplacer.Update` and `Plugin.OnFrameworkUpdate` now run each part in its own try/catch.
-- **Circle in the cursor**: an overlay drawn with ImGui trails a fast pointer (seen in game), so by default
-  (`CircleSettings.PartOfCursor`) the circle is drawn into the hardware cursor (seen working in game). Every style
-  repeats exactly after `CircleGeometry.LoopLength` (tested pixel for pixel; keep it so when changing a style).
-  `FrameLoop` (tested) says which frame shows when, about 30 a second. A worker thread in `CursorReplacer` works in two
-  steps (`CursorComposer`, `CircleRaster`, tested):
-  - `DrawCircle`, the costly part (0.6-3 ms a frame): the circle alone for each frame of one loop, drawn once and kept
-    while the look stays the same.
-  - `Combine` (about 0.05 ms): pastes whatever cursor the game asked for (or our arrow) on a kept circle. That makes
-    each cursor's loop of HCURSORs (up to 8 cursors, 720 frames, 64 MB, least recently shown dropped first) and each
-    fade frame (the circle's alpha scaled).
+- **Circle in the cursor**: an overlay drawn with ImGui trails a fast pointer (seen in game), so the circle is drawn
+  into the hardware cursor whenever it fits (256 px across; otherwise, or with the debug window's override, the overlay
+  draws it). The user asked for no "part of the cursor" setting. Every style repeats exactly after
+  `CircleGeometry.LoopLength` (tested; keep it so when changing a style). Colour cycling has its own clock
+  (`ColorCycleSpeed`), not tied to `Speed`; speed 0 means still.
 
-  The framework thread `SetCursor`s the frame for the clock and the detour returns it. Redrawing every frame (0.1.2.0,
-  0.1.3.0) cost 2-9% of a core, which the user found too much. The user also asked that switching cursors or fading
-  never draw the circle again. Frames are at most 256 px. While the camera turns (cursor hidden) and over plugin
-  windows the overlay draws the circle.
+  A worker thread in `CursorReplacer` gets the circle from a `CircleSprite` (tested):
+  - Each frame of the shapes' loop (30 a second, up to 32 MB per look) is drawn once, exactly, and kept.
+    `CircleRaster.Render` draws ordinary styles; `RenderRings` draws ring, pulse and ripple about ten times cheaper.
+  - With colour cycling, kept frames are `RecolorableFrame`s: `CircleRaster.Stack` splits each pixel into the main
+    colour's weight plus the other colours, which is exact because a hue change moves no alpha. Recolouring is then a
+    few operations a pixel, and the outline stays configurable.
+  - `CursorComposer.Combine` pastes the game's cursor (or our arrow) on top, with a fade's alpha.
+
+  When the animation repeats within 180 frames (`FrameLoop`), each cursor's loop of HCURSORs is made once and kept (up
+  to 8 cursors, 720 frames, 64 MB). Otherwise (a slow speed, colour cycling on a moving circle) and while fading, a
+  cursor frame is made from the kept circle as it shows, 30 a second.
+
+  History:
+  - Redrawing every frame (0.1.2.0, 0.1.3.0) cost 2-9% of a core.
+  - 0.1.4.0's 180-frame cap made 0.1x choppy, and its colour cycling was tied to the shapes' loop.
+  - Turning one drawing per frame was measured at 0.4-0.8 ms at the same sharpness (bilinear needs samples finer than
+    a pixel to keep edges), hardly cheaper than drawing, so frames are kept instead.
+
+  While the camera turns (cursor hidden) and over plugin windows the overlay draws the circle.
 - **Mouse state** (`Input/`): `GameReader` reads `UIInputData`, `Cursor`, `AtkStage.AtkCursor` and the conditions
   each framework update into a `GameSnapshot`; `RotationTracker` (tested) says the camera is turning when a button is
   held and the chosen rotation signal is on (default: the game hid its cursor), anchored where the button went down.
 - **Overlay** (`Rendering/`): `CircleGeometry` (tested) gives each style's arcs and dots at a time; `OverlayRenderer`
-  strokes them (glow, outline, colour) with ImGui; `Overlay` draws the dot, and the circle when Windows isn't showing a
-  cursor frame with it, on the foreground draw list. `CircleVisibility` (tested) fades it by `VisibilityRules` (in
+  strokes them (glow, outline, colour) with ImGui. `Overlay` draws the dot, and the circle when Windows isn't showing a
+  cursor frame with it (camera turning, plugin windows, too big), on the foreground draw list. It draws the circle from
+  the cursor's kept frames (`CursorReplacer.Sprite`) as textures, so it looks the same and costs one image a frame.
+  With colour cycling each frame is two textures, `RecolorableFrame.Layers` (tested: exact): the other colours, then
+  white tinted with the moment's colour. It asks the worker for any frame not kept yet (`WantCircleAt`) and draws
+  `OverlayRenderer`'s shapes meanwhile, and always for a circle too big for a cursor. `CircleVisibility` (tested) fades it by `VisibilityRules` (in
   `Configuration/Settings.cs`, tested): situations combine with OR, the camera and movement filters with AND.
 - `/lightmouse debug` (`Windows/DebugWindow.cs`) shows everything the game reports about the mouse, the handles the
   game passed to `SetCursor` (with "Use as arrow" to pick one for the session), the cursor slots, and lets the rotation

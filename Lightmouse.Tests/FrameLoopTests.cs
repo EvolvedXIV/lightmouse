@@ -8,29 +8,13 @@ namespace Lightmouse.Tests;
 
 public class FrameLoopTests
 {
-    private static CursorImage Arrow() =>
-        CursorRaster.Render(ArrowShapes.Get(ArrowShape.Classic), 22f, 1.5f, Colors.White, Colors.Ink, shadow: false);
-
-    private static int MaxDifference(CursorImage a, CursorImage b)
+    public static TheoryData<CircleStyle, int, float> Shapes()
     {
-        Assert.Equal(a.Width, b.Width);
-        var max = 0;
-        for (var i = 0; i < a.Bgra.Length; i++) {
-            max = Math.Max(max, Math.Abs(a.Bgra[i] - b.Bgra[i]));
-        }
-
-        return max;
-    }
-
-    public static TheoryData<CircleStyle, bool, int, float> Looks()
-    {
-        var data = new TheoryData<CircleStyle, bool, int, float>();
+        var data = new TheoryData<CircleStyle, int, float>();
         foreach (var style in Enum.GetValues<CircleStyle>()) {
-            foreach (var cycle in new[] { false, true }) {
-                foreach (var count in CircleSettings.UsesCount(style) ? new[] { 2, 3, 5 } : new[] { 3 }) {
-                    foreach (var speed in new[] { 1f, 1.7f }) {
-                        data.Add(style, cycle, count, speed);
-                    }
+            foreach (var count in CircleSettings.UsesCount(style) ? new[] { 2, 3, 5 } : new[] { 3 }) {
+                foreach (var speed in new[] { 1f, 1.7f, 0.4f }) {
+                    data.Add(style, count, speed);
                 }
             }
         }
@@ -39,65 +23,74 @@ public class FrameLoopTests
     }
 
     [Theory]
-    [MemberData(nameof(Looks))]
-    public void OneLoopLaterTheCursorLooksTheSame(CircleStyle style, bool colorCycle, int count, float speed)
+    [MemberData(nameof(Shapes))]
+    public void OneLoopLaterTheShapesAreTheSame(CircleStyle style, int count, float speed)
     {
-        var s = new CircleSettings { Style = style, ColorCycle = colorCycle, Count = count, Speed = speed };
+        var s = new CircleSettings { Style = style, Count = count, Speed = speed };
         var loop = FrameLoop.For(s, 10_000);
-        var arrow = Arrow();
+        Assert.False(loop.Live);
+        if (style == CircleStyle.Ring) {
+            Assert.Equal(new FrameLoop(1, 0), loop);
+            return;
+        }
+
         foreach (var at in new[] { 0.37, 12.9 }) {
-            var a = CursorComposer.Compose(arrow, s, at, 1f);
-            var b = CursorComposer.Compose(arrow, s, at + loop.Seconds, 1f);
-            var c = CursorComposer.Compose(arrow, s, at + loop.Seconds / 2, 1f);
-            Assert.True(MaxDifference(a, b) <= 2, $"{style} differs one loop later");
-            if (style != CircleStyle.Ring || colorCycle) {
-                Assert.True(MaxDifference(a, c) > 2, $"{style} doesn't move: the loop could be shorter");
-            }
+            var a = CursorComposer.DrawCircle(s, at);
+            Assert.True(CircleSpriteTests.Difference(a, CursorComposer.DrawCircle(s, at + loop.Seconds)).Max <= 2,
+                        $"{style} differs one loop later");
+            Assert.True(CircleSpriteTests.Difference(a, CursorComposer.DrawCircle(s, at + loop.Seconds / 2)).Max > 2,
+                        $"{style} doesn't move half a loop later: the loop could be shorter");
         }
     }
 
     [Fact]
-    public void ARingWithoutColourCycleIsOneFrame()
+    public void SpeedZeroIsOneStillFrame()
     {
-        var s = new CircleSettings { Style = CircleStyle.Ring };
-        Assert.Equal(0, CircleGeometry.LoopLength(s));
-        Assert.Equal(new FrameLoop(1, 0), FrameLoop.For(s, 180));
-        Assert.Equal(0, FrameLoop.For(s, 180).IndexAt(1234.5));
+        foreach (var style in Enum.GetValues<CircleStyle>()) {
+            var s = new CircleSettings { Style = style, Speed = 0f };
+            Assert.Equal(new FrameLoop(1, 0), FrameLoop.For(s, 180));
+            Assert.Equal(0, CircleSpriteTests.Difference(CursorComposer.DrawCircle(s, 0.3), CursorComposer.DrawCircle(s, 7.9)).Max);
+        }
     }
 
     [Fact]
-    public void ThirtyFramesASecondUpToTheCap()
+    public void ColourCycleHasItsOwnClock()
+    {
+        // A still ring that cycles: the loop is the hue's, at its own speed.
+        var ring = new CircleSettings { Style = CircleStyle.Ring, ColorCycle = true, ColorCycleSpeed = 2f, Speed = 0.1f };
+        var loop = FrameLoop.For(ring, 180);
+        Assert.Equal(3.0, loop.Seconds, 9);
+        Assert.Equal(90, loop.Count);
+        var sprite = new CircleSprite(ring);
+        Assert.True(CircleSpriteTests.Difference(sprite.At(0.4), sprite.At(3.4)).Max <= 1);
+        Assert.True(CircleSpriteTests.Difference(sprite.At(0.4), sprite.At(1.9)).Max > 20);
+
+        // The circle's speed doesn't change the colour's.
+        var slow = new CircleSettings { ColorCycle = true, Speed = 0.1f };
+        var fast = new CircleSettings { ColorCycle = true, Speed = 4f };
+        Assert.Equal(CircleGeometry.BaseColor(slow, 2.5), CircleGeometry.BaseColor(fast, 2.5));
+
+        // Moving shapes and a turning colour never meet in a short loop: frames are made as they show.
+        Assert.True(FrameLoop.For(new CircleSettings { Style = CircleStyle.Comet, ColorCycle = true }, 180).Live);
+
+        // The prism has its own hues: cycling changes nothing.
+        var prism = new CircleSettings { Style = CircleStyle.Prism };
+        Assert.Equal(FrameLoop.For(prism, 180), FrameLoop.For(new CircleSettings { Style = CircleStyle.Prism, ColorCycle = true }, 180));
+    }
+
+    [Fact]
+    public void ThirtyFramesASecondUpToTheCapThenLive()
     {
         var comet = new CircleSettings { Style = CircleStyle.Comet, Speed = 1f };
         var loop = FrameLoop.For(comet, 180);
         Assert.Equal(5.0 / 3.0, loop.Seconds, 9);
         Assert.Equal(50, loop.Count);
 
-        comet.Speed = 0.1f; // 16.7 s: capped, so fewer frames a second
-        loop = FrameLoop.For(comet, 180);
-        Assert.Equal(180, loop.Count);
-        Assert.Equal(50.0 / 3.0, loop.Seconds, 4);
-    }
+        comet.Speed = 0.1f; // 16.7 s: too long to keep, so made as shown (still 30 a second)
+        Assert.True(FrameLoop.For(comet, 180).Live);
 
-    [Fact]
-    public void ColourCycleLoopsAWholeNumberOfShapeLoopsNearSixSeconds()
-    {
-        var prism = new CircleSettings { Style = CircleStyle.Prism };
-        Assert.Equal(CircleGeometry.LoopLength(prism), CircleGeometry.LoopLength(new CircleSettings { Style = CircleStyle.Prism, ColorCycle = true }));
-
-        foreach (var style in Enum.GetValues<CircleStyle>()) {
-            if (style == CircleStyle.Prism) {
-                continue; // its own hues: colour cycling changes nothing
-            }
-
-            var plain = CircleGeometry.LoopLength(new CircleSettings { Style = style });
-            var cycling = CircleGeometry.LoopLength(new CircleSettings { Style = style, ColorCycle = true });
-            Assert.InRange(cycling, 4.5, 7.5);
-            if (plain > 0) {
-                var turns = cycling / plain;
-                Assert.Equal(Math.Round(turns), turns, 9);
-            }
-        }
+        var dashes = new CircleSettings { Style = CircleStyle.Dashes, Count = 3, Speed = 0.1f }; // a third of a turn: 5.6 s
+        Assert.Equal(167, FrameLoop.For(dashes, 180).Count);
     }
 
     [Fact]
@@ -128,10 +121,11 @@ public class FrameLoopTests
     public void EstimatedSizeCoversTheCircle()
     {
         var s = new CircleSettings();
-        var image = CursorComposer.Compose(Arrow(), s, 0, 1f);
-        Assert.Equal(image.Width, CursorComposer.EstimatedSize(s));
+        Assert.Equal(CursorComposer.CircleLayout(s).Size, CursorComposer.EstimatedSize(s));
+        Assert.True(CursorComposer.Fits(s));
         s.Radius = CircleSettings.MaxRadius;
         Assert.Equal(CursorComposer.MaxSize, CursorComposer.EstimatedSize(s));
+        Assert.False(CursorComposer.Fits(s)); // drawn over the game instead
     }
 
     [Fact]
@@ -141,8 +135,10 @@ public class FrameLoopTests
         var b = a.Clone();
         Assert.Equal(a.Look, b.Look);
         b.Rules.InCombat = !b.Rules.InCombat; // rules don't change how it looks
-        b.PartOfCursor = !b.PartOfCursor;
         Assert.Equal(a.Look, b.Look);
+        b.ColorCycleSpeed = 2f;
+        Assert.NotEqual(a.Look, b.Look);
+        b = a.Clone();
         b.Glow += 1f;
         Assert.NotEqual(a.Look, b.Look);
     }

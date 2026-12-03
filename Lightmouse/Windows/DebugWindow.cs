@@ -58,6 +58,11 @@ internal sealed class DebugWindow : Window
             plugin.Configuration.Save();
         }
 
+        var overlayOnly = plugin.Cursor.OverlayOnly;
+        if (ImGui.Checkbox("Draw the circle over the game, not in the cursor (until the game restarts)", ref overlayOnly)) {
+            plugin.Cursor.OverlayOnly = overlayOnly;
+        }
+
         DrawHandles();
 
         ImGui.Separator();
@@ -113,6 +118,34 @@ internal sealed class DebugWindow : Window
         return labels.Length == 0 ? string.Empty : $" ({string.Join(", ", labels)})";
     }
 
+    // Where the circle is drawn at this moment, and why: the cursor's frames, or the overlay.
+    private string CircleNow(nint shown)
+    {
+        var circle = plugin.Configuration.Circle;
+        var c = plugin.Cursor;
+        if (!circle.Enabled) {
+            return "off";
+        }
+
+        if (plugin.Visibility.Alpha <= 0f) {
+            return "hidden by its rules";
+        }
+
+        if (c.ShowsCircle(shown)) {
+            return "part of the cursor (kept frames, 30 a second)";
+        }
+
+        var why = plugin.Reader.Current.Rotating ? "the camera is turning, so the game hides its cursor"
+            : !Cursor.CursorComposer.Fits(circle) ? "too big for a cursor"
+            : c.OverlayOnly ? "that is chosen in this window"
+            : shown == c.OsArrow ? "Windows shows its own arrow (over a plugin window?)"
+            : shown == 0 ? "no cursor is showing"
+            : "no cursor frame is showing yet";
+        var o = plugin.Overlay;
+        return $"over the game, because {why}: game frames from kept frames {o.KeptDraws} ({o.TexturesMade} textures), " +
+               $"as ImGui shapes {o.ShapeDraws} (until a frame is kept, or too big)";
+    }
+
     private string Describe()
     {
         var s = plugin.Reader.Current;
@@ -129,7 +162,10 @@ internal sealed class DebugWindow : Window
         var shown = NativeMethods.GetCursor();
         sb.AppendLine($"  game asked for 0x{c.LastRequested:X}, Windows shows 0x{shown:X}{(c.ShowsCircle(shown) ? " (cursor with circle)" : shown == c.OurHandle && shown != 0 ? " (our arrow)" : string.Empty)}, window class cursor 0x{NativeMethods.GetClassLongPtr(Service.PluginInterface.UiBuilder.WindowHandlePtr, NativeMethods.GclpHCursor):X}");
         sb.AppendLine($"  circle frame 0x{c.FrameHandle:X}, frames shown {c.FramesShown}, circle alpha {plugin.Visibility.Alpha:0.00}");
-        sb.AppendLine($"  circle frames drawn {c.CirclesDrawn} (stops going up once a loop is drawn), cursor frames made {c.FramesMade}, kept {c.CacheStats}");
+        sb.AppendLine($"  circle now: {CircleNow(shown)}");
+        sb.AppendLine($"  circle frames drawn {c.CirclesDrawn} (for the cursor only: each frame of a look's loop once), kept {c.CircleFrames?.ToString() ?? "none"}");
+        sb.AppendLine($"  cursor frames made {c.FramesMade}, kept {c.CacheStats}");
+        sb.AppendLine($"  frames made as they show: {(c.LiveFrames ? "yes (fading, colour cycling on a moving circle, or a slow speed)" : "no")}, overlay only {c.OverlayOnly}");
         if (c.GameArrowSize is { } m) {
             sb.AppendLine($"  game's arrow: image {m.Width}x{m.Height}, visible {m.VisibleWidth}x{m.VisibleHeight}, hotspot {m.HotspotX},{m.HotspotY}, alpha {m.HasAlpha}");
         }

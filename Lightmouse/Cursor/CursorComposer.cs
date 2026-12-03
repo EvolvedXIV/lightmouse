@@ -14,6 +14,17 @@ public static class CursorComposer
     /// <summary>Largest cursor Windows handles well; anything further out is cut off.</summary>
     public const int MaxSize = 256;
 
+    /// <summary>Whether the whole circle fits in a cursor; if not, it is drawn over the game instead.</summary>
+    public static bool Fits(CircleSettings circle) => 2f * circle.Extent <= MaxSize;
+
+    /// <summary>The size of the circle's own image and where its centre is (the middle of pixel Hot, both ways).</summary>
+    public static (int Size, int Hot) CircleLayout(CircleSettings circle)
+    {
+        var reach = (int)MathF.Ceiling(circle.Extent);
+        var size = Fit(2 * reach);
+        return (size, Math.Min(reach, size - 1));
+    }
+
     /// <summary>About how many pixels wide a frame with this circle is, for memory budgets: the cursor usually fits.</summary>
     public static int EstimatedSize(CircleSettings circle)
     {
@@ -31,14 +42,13 @@ public static class CursorComposer
         Combine(circle is not null && alpha > 0f ? DrawCircle(circle, seconds) : null, cursor, alpha);
 
     /// <summary>
-    /// The circle alone at a moment, fully opaque, its centre at the hotspot (straight alpha). This is the costly part
-    /// (0.6-3 ms for 96x96): the same for every cursor and every fade, so draw each frame of a loop once.
+    /// The circle alone at a moment, fully opaque, its centre at the hotspot (straight alpha), drawn pixel by pixel:
+    /// 0.6-3 ms for 96x96. Cursor frames come from <see cref="CircleSprite"/>, which draws once per look; this is the
+    /// reference it is tested against.
     /// </summary>
     public static CursorImage DrawCircle(CircleSettings circle, double seconds)
     {
-        var reach = (int)MathF.Ceiling(circle.Extent);
-        var size = Fit(2 * reach);
-        var hot = Math.Min(reach, size - 1);
+        var (size, hot) = CircleLayout(circle);
 
         var pixels = new Vector4[size * size];
         CircleRaster.Draw(pixels, size, new Vector2(hot + 0.5f, hot + 0.5f), circle, seconds, 1f);
