@@ -1,0 +1,287 @@
+using System;
+using System.Numerics;
+using Lightmouse.Rendering;
+
+namespace Lightmouse.Configuration;
+
+// Only the BCL here: the tests compile this file without Dalamud. Saved settings store enums by number, so new values
+// go at the end.
+
+/// <summary>Outline of the cursor arrow.</summary>
+public enum ArrowShape
+{
+    Classic,
+    Slim,
+    Dart,
+}
+
+/// <summary>How the circle around the cursor looks and moves.</summary>
+public enum CircleStyle
+{
+    Ring,
+    Pulse,
+    Dashes,
+    Ripple,
+    Comet,
+    Orbit,
+    TwinArcs,
+    Prism,
+}
+
+/// <summary>Whether the circle shows while the camera is being turned with a mouse button.</summary>
+public enum RotationFilter
+{
+    Either,
+    NotWhileRotating,
+    OnlyWhileRotating,
+}
+
+/// <summary>How camera rotation is recognised. Testing aid: the game's behaviour is not confirmed yet.</summary>
+public enum RotationSignal
+{
+    /// <summary>A button is held and the game has hidden its cursor (<see cref="CursorHidden"/>).</summary>
+    Auto,
+    CursorHidden,
+    AtkCursorHidden,
+    DragButtons,
+    ButtonHeld,
+}
+
+internal static class Colors
+{
+    public static readonly Vector4 White = new(1f, 1f, 1f, 1f);
+    public static readonly Vector4 Ink = new(0.08f, 0.086f, 0.106f, 1f);
+    public static readonly Vector4 Chartreuse = new(0.784f, 0.961f, 0.235f, 1f);
+}
+
+/// <summary>The recoloured hardware cursor (the game's normal arrow).</summary>
+[Serializable]
+public sealed class CursorSettings
+{
+    public const float MinSize = 12f;
+    public const float MaxSize = 96f;
+    public const float MaxOutline = 4f;
+    public const float DefaultSize = 22f;
+
+    public bool Enabled = true;
+    public ArrowShape Shape = ArrowShape.Classic;
+
+    /// <summary>Use the height of the game's own arrow (measured from its cursor image) instead of <see cref="Size"/>.</summary>
+    public bool MatchGameSize = true;
+
+    /// <summary>Height of the arrow in pixels, outline not included.</summary>
+    public float Size = DefaultSize;
+
+    public float OutlineWidth = 1.5f;
+    public Vector4 Fill = Colors.White;
+    public Vector4 Outline = Colors.Ink;
+    public bool Shadow = true;
+
+    public void Sanitize()
+    {
+        if (!Enum.IsDefined(Shape)) {
+            Shape = ArrowShape.Classic;
+        }
+
+        Size = Clamp(Size, MinSize, MaxSize, DefaultSize);
+        OutlineWidth = Clamp(OutlineWidth, 0f, MaxOutline, 1.5f);
+        Fill = ColorMath.Saturate(Fill);
+        Outline = ColorMath.Saturate(Outline);
+    }
+
+    internal static float Clamp(float value, float min, float max, float fallback) =>
+        float.IsFinite(value) ? Math.Clamp(value, min, max) : fallback;
+}
+
+/// <summary>The dot drawn where the cursor was while the camera is turned.</summary>
+[Serializable]
+public sealed class DotSettings
+{
+    public const float MinSize = 2f;
+    public const float MaxSize = 32f;
+    public const float MaxOutline = 4f;
+
+    public bool Enabled = true;
+
+    /// <summary>Diameter in pixels, outline not included.</summary>
+    public float Size = 7f;
+
+    public float OutlineWidth = 1.5f;
+    public Vector4 Fill = Colors.White;
+    public Vector4 Outline = Colors.Ink;
+
+    public void Sanitize()
+    {
+        Size = CursorSettings.Clamp(Size, MinSize, MaxSize, 7f);
+        OutlineWidth = CursorSettings.Clamp(OutlineWidth, 0f, MaxOutline, 1.5f);
+        Fill = ColorMath.Saturate(Fill);
+        Outline = ColorMath.Saturate(Outline);
+    }
+}
+
+/// <summary>The animated circle around the cursor.</summary>
+[Serializable]
+public sealed class CircleSettings
+{
+    public const float MinRadius = 6f;
+    public const float MaxRadius = 120f;
+    public const float MinThickness = 0.5f;
+    public const float MaxThickness = 12f;
+    public const float MinSpeed = 0.1f;
+    public const float MaxSpeed = 4f;
+    public const int MinCount = 2;
+    public const int MaxCount = 16;
+    public const float MaxOutline = 4f;
+    public const float MaxGlow = 24f;
+
+    public bool Enabled = true;
+    public CircleStyle Style = CircleStyle.Comet;
+    public float Radius = 26f;
+    public float Thickness = 3f;
+
+    /// <summary>Animation speed, 1 = normal.</summary>
+    public float Speed = 1f;
+
+    /// <summary>Dashes, orbiting dots or ripple rings.</summary>
+    public int Count = 3;
+
+    public Vector4 Color = Colors.Chartreuse;
+
+    /// <summary>Turns the colour's hue over time.</summary>
+    public bool ColorCycle;
+
+    public Vector4 OutlineColor = Colors.Ink;
+    public float OutlineWidth = 1f;
+
+    /// <summary>See-through disc inside the ring; alpha 0 draws nothing.</summary>
+    public Vector4 FillColor = new(1f, 1f, 1f, 0f);
+
+    /// <summary>Width of the soft glow around the shapes, in pixels; 0 = none.</summary>
+    public float Glow = 8f;
+
+    public VisibilityRules Rules = new();
+
+    /// <summary>Whether <see cref="Count"/> matters for <see cref="Style"/>.</summary>
+    public static bool UsesCount(CircleStyle style) => style is CircleStyle.Dashes or CircleStyle.Orbit or CircleStyle.Ripple;
+
+    /// <summary>Furthest any part of the circle reaches from its centre, glow and outline included.</summary>
+    public float Extent => Radius * 1.25f + Thickness + OutlineWidth + Glow + 2f;
+
+    public void Sanitize()
+    {
+        if (!Enum.IsDefined(Style)) {
+            Style = CircleStyle.Comet;
+        }
+
+        Radius = CursorSettings.Clamp(Radius, MinRadius, MaxRadius, 26f);
+        Thickness = CursorSettings.Clamp(Thickness, MinThickness, MaxThickness, 3f);
+        Speed = CursorSettings.Clamp(Speed, MinSpeed, MaxSpeed, 1f);
+        Count = Math.Clamp(Count, MinCount, MaxCount);
+        OutlineWidth = CursorSettings.Clamp(OutlineWidth, 0f, MaxOutline, 1f);
+        Glow = CursorSettings.Clamp(Glow, 0f, MaxGlow, 8f);
+        Color = ColorMath.Saturate(Color);
+        OutlineColor = ColorMath.Saturate(OutlineColor);
+        FillColor = ColorMath.Saturate(FillColor);
+        Rules ??= new VisibilityRules();
+        Rules.Sanitize();
+    }
+
+    public void CopyLookFrom(CircleSettings other)
+    {
+        Style = other.Style;
+        Radius = other.Radius;
+        Thickness = other.Thickness;
+        Speed = other.Speed;
+        Count = other.Count;
+        Color = other.Color;
+        ColorCycle = other.ColorCycle;
+        OutlineColor = other.OutlineColor;
+        OutlineWidth = other.OutlineWidth;
+        FillColor = other.FillColor;
+        Glow = other.Glow;
+    }
+}
+
+/// <summary>What the game is doing, as far as the visibility rules care.</summary>
+public readonly record struct GameSituation(
+    bool InCombat,
+    bool InDuty,
+    bool InPvP,
+    bool WeaponDrawn,
+    bool Rotating,
+    double SecondsSinceMoved);
+
+/// <summary>When the circle shows.</summary>
+[Serializable]
+public sealed class VisibilityRules
+{
+    public const float MinSecondsAfterMoving = 0.5f;
+    public const float MaxSecondsAfterMoving = 30f;
+
+    /// <summary>False: always (subject to the filters below). True: only when one of the ticked situations applies.</summary>
+    public bool OnlyInSituations;
+
+    public bool InCombat;
+    public bool InDuty;
+    public bool InPvP;
+    public bool WeaponDrawn;
+    public bool OutOfCombat;
+
+    public RotationFilter Rotation = RotationFilter.NotWhileRotating;
+
+    public bool OnlyAfterMoving;
+    public float SecondsAfterMoving = 2f;
+
+    public bool AnySituationTicked => InCombat || InDuty || InPvP || WeaponDrawn || OutOfCombat;
+
+    public bool Allows(in GameSituation s)
+    {
+        if (OnlyInSituations) {
+            var any = (InCombat && s.InCombat)
+                      || (InDuty && s.InDuty)
+                      || (InPvP && s.InPvP)
+                      || (WeaponDrawn && s.WeaponDrawn)
+                      || (OutOfCombat && !s.InCombat);
+            if (!any) {
+                return false;
+            }
+        }
+
+        if (Rotation == RotationFilter.NotWhileRotating && s.Rotating) {
+            return false;
+        }
+
+        if (Rotation == RotationFilter.OnlyWhileRotating && !s.Rotating) {
+            return false;
+        }
+
+        return !OnlyAfterMoving || s.SecondsSinceMoved <= SecondsAfterMoving;
+    }
+
+    public void Sanitize()
+    {
+        if (!Enum.IsDefined(Rotation)) {
+            Rotation = RotationFilter.NotWhileRotating;
+        }
+
+        SecondsAfterMoving = CursorSettings.Clamp(SecondsAfterMoving, MinSecondsAfterMoving, MaxSecondsAfterMoving, 2f);
+    }
+}
+
+/// <summary>Testing aids, set from the debug window.</summary>
+[Serializable]
+public sealed class DebugSettings
+{
+    /// <summary>Slot of the game's cursor list to replace; -1 finds the arrow by name.</summary>
+    public int ArrowSlot = -1;
+
+    public RotationSignal RotationSignal = RotationSignal.Auto;
+
+    public void Sanitize()
+    {
+        ArrowSlot = Math.Clamp(ArrowSlot, -1, 15);
+        if (!Enum.IsDefined(RotationSignal)) {
+            RotationSignal = RotationSignal.Auto;
+        }
+    }
+}

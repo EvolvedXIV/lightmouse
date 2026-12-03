@@ -1,0 +1,101 @@
+using System.Runtime.InteropServices;
+
+namespace Lightmouse.Cursor;
+
+/// <summary>The few Win32 calls Lightmouse needs: making a cursor from pixels, and reading and setting the cursor.</summary>
+internal static unsafe partial class NativeMethods
+{
+    public const uint DibRgbColors = 0;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Point
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct IconInfo
+    {
+        public int IsIcon; // BOOL: 0 = cursor
+        public int HotspotX;
+        public int HotspotY;
+        public nint MaskBitmap;
+        public nint ColorBitmap;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct BitmapInfoHeader
+    {
+        public uint Size;
+        public int Width;
+        public int Height; // negative: rows top to bottom
+        public ushort Planes;
+        public ushort BitCount;
+        public uint Compression;
+        public uint SizeImage;
+        public int XPelsPerMeter;
+        public int YPelsPerMeter;
+        public uint ClrUsed;
+        public uint ClrImportant;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Bitmap
+    {
+        public int Type;
+        public int Width;
+        public int Height;
+        public int WidthBytes;
+        public ushort Planes;
+        public ushort BitsPixel;
+        public nint Bits;
+    }
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    public static partial nint CreateIconIndirect(in IconInfo info);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool DestroyIcon(nint icon);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetIconInfo(nint icon, out IconInfo info);
+
+    [LibraryImport("user32.dll")]
+    public static partial nint SetCursor(nint cursor);
+
+    [LibraryImport("user32.dll")]
+    public static partial nint GetCursor();
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetCursorPos(out Point point);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool ScreenToClient(nint window, ref Point point);
+
+    [LibraryImport("user32.dll")]
+    public static partial nint GetDC(nint window);
+
+    [LibraryImport("user32.dll")]
+    public static partial int ReleaseDC(nint window, nint dc);
+
+    [LibraryImport("gdi32.dll", SetLastError = true)]
+    public static partial nint CreateDIBSection(nint dc, in BitmapInfoHeader info, uint usage, out nint bits, nint section, uint offset);
+
+    [LibraryImport("gdi32.dll", SetLastError = true)]
+    public static partial nint CreateBitmap(int width, int height, uint planes, uint bitCount, byte* bits);
+
+    [LibraryImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool DeleteObject(nint obj);
+
+    [LibraryImport("gdi32.dll", EntryPoint = "GetObjectW")]
+    public static partial int GetObject(nint obj, int size, out Bitmap bitmap);
+
+    [LibraryImport("gdi32.dll")]
+    public static partial int GetDIBits(nint dc, nint bitmap, uint start, uint lines, byte* bits, ref BitmapInfoHeader info, uint usage);
+}

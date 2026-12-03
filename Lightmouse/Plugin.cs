@@ -1,0 +1,119 @@
+using System;
+using Dalamud.Game.Command;
+using Dalamud.Interface.Windowing;
+using Dalamud.Plugin;
+using Dalamud.Plugin.Services;
+using Lightmouse.Configuration;
+using Lightmouse.Cursor;
+using Lightmouse.Input;
+using Lightmouse.Rendering;
+using Lightmouse.Windows;
+
+namespace Lightmouse;
+
+public sealed class Plugin : IDalamudPlugin
+{
+    private const string Command = "/lightmouse";
+    private const string Arguments = "config|debug";
+
+#if TESTING
+    /// <summary>Whether this is a testing build.</summary>
+    internal const bool IsTestingBuild = true;
+#else
+    internal const bool IsTestingBuild = false;
+#endif
+
+    private readonly WindowSystem windowSystem = new("Lightmouse");
+    private readonly ConfigWindow configWindow;
+    private readonly DebugWindow debugWindow;
+    private bool loggedUpdateError;
+
+    internal PluginConfiguration Configuration { get; }
+    internal GameReader Reader { get; } = new();
+    internal CursorSwapper Swapper { get; } = new();
+    internal Overlay Overlay { get; }
+
+    public Plugin(IDalamudPluginInterface pluginInterface)
+    {
+        pluginInterface.Create<Service>();
+
+        Configuration = PluginConfiguration.Load();
+        Overlay = new Overlay(Configuration, Reader);
+
+        configWindow = new ConfigWindow(this);
+        debugWindow = new DebugWindow(this);
+        windowSystem.AddWindow(configWindow);
+        windowSystem.AddWindow(debugWindow);
+
+        Service.Framework.Update += OnFrameworkUpdate;
+        pluginInterface.UiBuilder.Draw += windowSystem.Draw;
+        pluginInterface.UiBuilder.Draw += Overlay.Draw;
+        pluginInterface.UiBuilder.OpenConfigUi += configWindow.Toggle;
+        pluginInterface.UiBuilder.OpenMainUi += configWindow.Toggle;
+
+        Service.CommandManager.AddHandler(Command, new CommandInfo(OnCommand)
+        {
+            HelpMessage = "Open the Lightmouse settings. \"/lightmouse debug\" shows what the game reports about the mouse.",
+        });
+    }
+
+    public void Dispose()
+    {
+        Service.CommandManager.RemoveHandler(Command);
+
+        Service.PluginInterface.UiBuilder.Draw -= Overlay.Draw;
+        Service.PluginInterface.UiBuilder.Draw -= windowSystem.Draw;
+        Service.PluginInterface.UiBuilder.OpenConfigUi -= configWindow.Toggle;
+        Service.PluginInterface.UiBuilder.OpenMainUi -= configWindow.Toggle;
+        windowSystem.RemoveAllWindows();
+        Service.Framework.Update -= OnFrameworkUpdate;
+
+        configWindow.SaveIfNeeded(force: true);
+        configWindow.Dispose();
+
+        // Give the game its own arrow back, on the game window's thread (SetCursor works per thread).
+        try {
+            if (Service.Framework.IsInFrameworkUpdateThread) {
+                Swapper.Dispose();
+            }
+            else {
+                Service.Framework.RunOnFrameworkThread(Swapper.Dispose).Wait(TimeSpan.FromSeconds(2));
+            }
+        }
+        catch (Exception e) {
+            Service.Log.Error(e, "Could not restore the game's cursor");
+        }
+    }
+
+    private void OnFrameworkUpdate(IFramework framework)
+    {
+        try {
+            Reader.Update(Configuration.Debug.RotationSignal);
+            Swapper.Update(Configuration.Cursor, Configuration.Debug);
+        }
+        catch (Exception e) {
+            if (!loggedUpdateError) {
+                Service.Log.Error(e, "Lightmouse update failed");
+                loggedUpdateError = true;
+            }
+        }
+    }
+
+    private void OnCommand(string command, string arguments)
+    {
+        switch (arguments.Trim().ToLowerInvariant()) {
+            case "":
+            case "config":
+                configWindow.Toggle();
+                break;
+
+            case "debug":
+                debugWindow.Toggle();
+                break;
+
+            default:
+                Service.ChatGui.Print($"Unknown argument. Usage: {Command} [{Arguments}]", "Lightmouse");
+                break;
+        }
+    }
+}
