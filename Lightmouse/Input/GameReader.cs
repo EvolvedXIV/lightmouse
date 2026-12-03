@@ -11,7 +11,7 @@ using GameCursor = FFXIVClientStructs.FFXIV.Client.System.Input.Cursor;
 
 namespace Lightmouse.Input;
 
-/// <summary>Everything the overlay and the debug window need from the game, read once per frame.</summary>
+/// <summary>Everything the overlay needs from the game (and testing builds' debug window), read once per frame.</summary>
 public readonly record struct GameSnapshot
 {
     public bool Valid { get; init; }

@@ -19,15 +19,13 @@ follow.
   of those ticked); hidden while turning the camera, or only then; and optionally only for a few seconds after the
   mouse moves. Dalamud hides it in cutscenes, in GPose and while the game's UI is hidden.
 
-Open the settings with `/lightmouse`. `/lightmouse debug` shows what the game reports about the mouse.
+Open the settings with `/lightmouse`.
 
 Colours all have transparency. Works with either *Hardware Cursor* setting in the game's System Configuration (OS
 Standard or FFXIV Custom); with the software cursor, the cursor colours don't apply and the circle is drawn as an
 overlay.
 
 ## Installing
-
-Lightmouse is in testing for now: it only shows up for players with testing builds turned on.
 
 1. In game, open `/xlsettings` → **Experimental** → **Custom Plugin Repositories**.
 2. Add this URL, tick *Enabled*, and save:
@@ -36,8 +34,7 @@ Lightmouse is in testing for now: it only shows up for players with testing buil
    https://raw.githubusercontent.com/EvolvedXIV/releases/main/repo.json
    ```
 
-3. In the same tab, turn on **Get plugin testing builds**.
-4. Open `/xlplugins`, search for **Lightmouse** and install it.
+3. Open `/xlplugins`, search for **Lightmouse** and install it.
 
 ## Building
 
@@ -58,3 +55,5 @@ LIGHTMOUSE_PREVIEW_DIR=/tmp/lightmouse dotnet test Lightmouse.Tests -c Release -
 ```
 
 Releases are made with the **Release** workflow (see the comment at the top of `.github/workflows/release.yml`).
+Testing builds (`-p:TestingBuild=true`, the workflow's *testing* channel) also have `/lightmouse debug`, a window
+showing what the game reports about the mouse and how the circle is drawn; releases leave it out.

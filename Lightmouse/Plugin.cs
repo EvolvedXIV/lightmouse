@@ -15,7 +15,6 @@ namespace Lightmouse;
 public sealed class Plugin : IDalamudPlugin
 {
     private const string Command = "/lightmouse";
-    private const string Arguments = "config|debug";
 
 #if TESTING
     /// <summary>Whether this is a testing build.</summary>
@@ -26,7 +25,9 @@ public sealed class Plugin : IDalamudPlugin
 
     private readonly WindowSystem windowSystem = new("Lightmouse");
     private readonly ConfigWindow configWindow;
+#if TESTING
     private readonly DebugWindow debugWindow;
+#endif
     private bool loggedReaderError;
     private bool loggedCursorError;
 
@@ -35,6 +36,9 @@ public sealed class Plugin : IDalamudPlugin
     internal CursorReplacer Cursor { get; }
     internal Overlay Overlay { get; }
     internal CircleVisibility Visibility { get; } = new();
+
+    /// <summary>What tells that the camera is turning; only testing builds' debug window changes it, for the session.</summary>
+    internal RotationSignal RotationSignal { get; set; } = RotationSignal.Auto;
 
     /// <summary>Seconds since the plugin started: the animations' clock, shared so previews move in step.</summary>
     internal Stopwatch Clock { get; } = Stopwatch.StartNew();
@@ -48,9 +52,11 @@ public sealed class Plugin : IDalamudPlugin
         Overlay = new Overlay(this);
 
         configWindow = new ConfigWindow(this);
-        debugWindow = new DebugWindow(this);
         windowSystem.AddWindow(configWindow);
+#if TESTING
+        debugWindow = new DebugWindow(this);
         windowSystem.AddWindow(debugWindow);
+#endif
 
         Service.Framework.Update += OnFrameworkUpdate;
         pluginInterface.UiBuilder.Draw += windowSystem.Draw;
@@ -60,7 +66,9 @@ public sealed class Plugin : IDalamudPlugin
 
         Service.CommandManager.AddHandler(Command, new CommandInfo(OnCommand)
         {
-            HelpMessage = "Open the Lightmouse settings. \"/lightmouse debug\" shows what the game reports about the mouse.",
+            HelpMessage = IsTestingBuild
+                ? "Open the Lightmouse settings. \"/lightmouse debug\" shows what the game reports about the mouse (testing builds)."
+                : "Open the Lightmouse settings.",
         });
     }
 
@@ -97,7 +105,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         // Each part on its own, so one failing doesn't stop the others.
         try {
-            Reader.Update(Configuration.Debug.RotationSignal);
+            Reader.Update(RotationSignal);
             Visibility.Update(Configuration.Circle, Reader.Current.Situation, (float)framework.UpdateDelta.TotalSeconds);
         }
         catch (Exception e) {
@@ -122,19 +130,13 @@ public sealed class Plugin : IDalamudPlugin
 
     private void OnCommand(string command, string arguments)
     {
-        switch (arguments.Trim().ToLowerInvariant()) {
-            case "":
-            case "config":
-                configWindow.Toggle();
-                break;
-
-            case "debug":
-                debugWindow.Toggle();
-                break;
-
-            default:
-                Service.ChatGui.Print($"Unknown argument. Usage: {Command} [{Arguments}]", "Lightmouse");
-                break;
+#if TESTING
+        if (arguments.Trim().Equals("debug", StringComparison.OrdinalIgnoreCase)) {
+            debugWindow.Toggle();
+            return;
         }
+#endif
+
+        configWindow.Toggle();
     }
 }
