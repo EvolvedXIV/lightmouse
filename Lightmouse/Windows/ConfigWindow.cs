@@ -364,7 +364,8 @@ internal sealed class ConfigWindow : Window, IDisposable
                                          VisibilityRules.MaxSecondsAfterMoving, "%.1f s", ImGuiSliderFlags.AlwaysClamp);
         }
 
-        Widgets.HelpMarker("Helps find the cursor: the circle shows when the mouse moves and fades out once it stops.");
+        Widgets.HelpMarker("Helps find the cursor: the circle shows when the mouse moves and fades out once it stops. " +
+                           "Turning the camera counts as moving.");
 
         var ignore = plugin.Visibility.IgnoreRules;
         if (ImGui.Checkbox("Show it now, ignoring these rules, while this window is open", ref ignore)) {

@@ -56,5 +56,13 @@ public sealed class MovementTracker
         }
     }
 
+    /// <summary>Counts as a move now, wherever the cursor is (e.g. while the camera turns).</summary>
+    public void Touch(Vector2 cursor, double now)
+    {
+        last = cursor;
+        lastMoved = now;
+        started = true;
+    }
+
     public double SecondsSinceMoved(double now) => now - lastMoved;
 }

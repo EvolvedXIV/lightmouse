@@ -264,7 +264,8 @@ public sealed class VisibilityRules
             return false;
         }
 
-        return !OnlyAfterMoving || s.SecondsSinceMoved <= SecondsAfterMoving;
+        // Turning the camera moves the mouse even though the pointer stays put: never "still" then.
+        return !OnlyAfterMoving || s.Rotating || s.SecondsSinceMoved <= SecondsAfterMoving;
     }
 
     public void Sanitize()
