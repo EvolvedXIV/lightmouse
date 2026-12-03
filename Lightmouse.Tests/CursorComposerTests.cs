@@ -91,6 +91,37 @@ public class CursorComposerTests
     }
 
     [Fact]
+    public void CombiningPastesTheCursorOnTheKeptCircle()
+    {
+        var s = Ring(radius: 12f);
+        var circle = CursorComposer.DrawCircle(s, 0);
+        foreach (var cursor in new[] { Arrow(), CursorRaster.Render(ArrowShapes.Get(ArrowShape.Dart), 40f, 2f, Blue, Colors.Ink, shadow: true) }) {
+            foreach (var alpha in new[] { 1f, 0.5f, 0.2f }) {
+                var image = CursorComposer.Combine(circle, cursor, alpha);
+                Assert.Equal(CursorComposer.Compose(cursor, s, 0, alpha).Bgra, image.Bgra);
+                for (var y = 0; y < image.Height; y++) {
+                    for (var x = 0; x < image.Width; x++) {
+                        var (cx, cy) = (x - image.HotspotX + cursor.HotspotX, y - image.HotspotY + cursor.HotspotY);
+                        var top = cx >= 0 && cy >= 0 && cx < cursor.Width && cy < cursor.Height ? cursor.PixelRgba(cx, cy).W : 0f;
+                        var (rx, ry) = (x - image.HotspotX + circle.HotspotX, y - image.HotspotY + circle.HotspotY);
+                        var under = rx >= 0 && ry >= 0 && rx < circle.Width && ry < circle.Height ? circle.PixelRgba(rx, ry) : default;
+                        var got = image.PixelRgba(x, y);
+                        if (top >= 1f) {
+                            Assert.Equal(cursor.PixelRgba(cx, cy), got); // the cursor is never faded
+                        }
+                        else if (top <= 0f) {
+                            Assert.InRange(got.W - under.W * alpha, -1.01f / 255f, 1.01f / 255f); // the circle, faded
+                            if (got.W > 0f) {
+                                Assert.Equal(under.X, got.X);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    [Fact]
     public void HugeCirclesAreCutAtTheMaximumSize()
     {
         var image = CursorComposer.Compose(Arrow(), Ring(radius: CircleSettings.MaxRadius, thickness: 12f), 0, 1f);
@@ -164,7 +195,20 @@ public class CursorComposerTests
             }
 
             var ms = watch.Elapsed.TotalMilliseconds / frames;
-            output.WriteLine($"{style}: {ms:0.00} ms per frame");
+            var circle = CursorComposer.DrawCircle(s, 0.3);
+            watch.Restart();
+            for (var i = 0; i < frames; i++) {
+                CursorComposer.Combine(circle, arrow, i / (float)frames);
+            }
+
+            var combineMs = watch.Elapsed.TotalMilliseconds / frames;
+            output.WriteLine($"{style}: pasting a cursor on a kept circle (a new cursor's frame, a fade) {combineMs:0.000} ms");
+            Assert.True(combineMs < ms, $"{style}: combining ({combineMs:0.00} ms) should be cheaper than drawing ({ms:0.00} ms)");
+            var loop = FrameLoop.For(s, 180);
+            s.ColorCycle = true;
+            var cycling = FrameLoop.For(s, 180);
+            output.WriteLine($"{style}: {ms:0.00} ms per frame; a loop is {loop.Count} frames ({loop.Count * ms:0} ms once), " +
+                             $"{cycling.Count} with colour cycling ({cycling.Count * ms:0} ms once)");
             Assert.True(ms < 15, $"{style} takes {ms:0.0} ms per frame");
         }
     }

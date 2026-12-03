@@ -18,6 +18,7 @@
         <Compile Include="../Lightmouse/Cursor/ArrowShapes.cs" Link="Plugin/ArrowShapes.cs" />
         <Compile Include="../Lightmouse/Cursor/CursorComposer.cs" Link="Plugin/CursorComposer.cs" />
         <Compile Include="../Lightmouse/Cursor/CursorRaster.cs" Link="Plugin/CursorRaster.cs" />
+        <Compile Include="../Lightmouse/Cursor/FrameLoop.cs" Link="Plugin/FrameLoop.cs" />
         <Compile Include="../Lightmouse/Input/MouseTrackers.cs" Link="Plugin/MouseTrackers.cs" />
         <Compile Include="../Lightmouse/Rendering/CircleGeometry.cs" Link="Plugin/CircleGeometry.cs" />
         <Compile Include="../Lightmouse/Rendering/CircleRaster.cs" Link="Plugin/CircleRaster.cs" />
