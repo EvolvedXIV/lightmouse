@@ -6,11 +6,12 @@ using Lightmouse.Input;
 namespace Lightmouse.Rendering;
 
 /// <summary>
-/// Draws the rotation dot, and the circle whenever it isn't part of the hardware cursor (turned off in the settings,
-/// while the camera turns and the game hides its cursor, over plugin windows, or if the game's cursor can't be
-/// changed), on ImGui's foreground draw list above the game and every plugin window. Drawn like this the circle
-/// trails a fast-moving pointer by a frame or more. Dalamud doesn't call it in cutscenes, in GPose or while the game's
-/// UI is hidden.
+/// Draws the camera dot, and the circle whenever it isn't part of the hardware cursor (while the camera turns and the
+/// game hides its cursor, over plugin windows, when it is too big for a cursor, or if the game's cursor can't be
+/// changed), on ImGui's foreground draw list above the game and every plugin window. ImGui works the shapes out afresh
+/// every game frame and the graphics card draws them, so this is smooth at any speed and keeps no frames; but drawn like
+/// this the circle trails a fast-moving pointer by a frame or more. Dalamud doesn't call it in cutscenes, in GPose or
+/// while the game's UI is hidden.
 /// </summary>
 internal sealed class Overlay
 {
@@ -18,6 +19,9 @@ internal sealed class Overlay
     private bool loggedError;
 
     public Overlay(Plugin plugin) => this.plugin = plugin;
+
+    /// <summary>Game frames in which this drew the circle, for the debug window.</summary>
+    public long CircleDraws { get; private set; }
 
     public void Draw()
     {
@@ -52,6 +56,7 @@ internal sealed class Overlay
             if (inside || rotating) {
                 var center = viewport.Pos + (rotating ? snapshot.Anchor : position);
                 OverlayRenderer.DrawCircle(drawList, center, config.Circle, plugin.Clock.Elapsed.TotalSeconds, alpha);
+                CircleDraws++;
             }
         }
 
