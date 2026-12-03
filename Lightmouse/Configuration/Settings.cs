@@ -127,8 +127,10 @@ public sealed class CircleSettings
     public const float MaxRadius = 120f;
     public const float MinThickness = 0.5f;
     public const float MaxThickness = 12f;
-    public const float MinSpeed = 0.1f;
+    public const float MinSpeed = 0f;
     public const float MaxSpeed = 4f;
+    public const float MinColorSpeed = 0.1f;
+    public const float MaxColorSpeed = 4f;
     public const int MinCount = 2;
     public const int MaxCount = 16;
     public const float MaxOutline = 4f;
@@ -139,7 +141,7 @@ public sealed class CircleSettings
     public float Radius = 26f;
     public float Thickness = 3f;
 
-    /// <summary>Animation speed, 1 = normal.</summary>
+    /// <summary>Animation speed, 1 = normal, 0 = still.</summary>
     public float Speed = 1f;
 
     /// <summary>Dashes, orbiting dots or ripple rings.</summary>
@@ -150,6 +152,9 @@ public sealed class CircleSettings
     /// <summary>Turns the colour's hue over time.</summary>
     public bool ColorCycle;
 
+    /// <summary>How fast the hue turns, on its own (not tied to <see cref="Speed"/>): 1 = once every 6 seconds.</summary>
+    public float ColorCycleSpeed = 1f;
+
     public Vector4 OutlineColor = Colors.Ink;
     public float OutlineWidth = 1f;
 
@@ -158,12 +163,6 @@ public sealed class CircleSettings
 
     /// <summary>Width of the soft glow around the shapes, in pixels; 0 = none.</summary>
     public float Glow = 8f;
-
-    /// <summary>
-    /// Draw the circle into the hardware cursor, so it stays exactly on the pointer however fast the mouse moves. Off:
-    /// drawn over the game like a window, which trails the pointer by a frame or more.
-    /// </summary>
-    public bool PartOfCursor = true;
 
     public VisibilityRules Rules = new();
 
@@ -185,6 +184,7 @@ public sealed class CircleSettings
         Radius = CursorSettings.Clamp(Radius, MinRadius, MaxRadius, 26f);
         Thickness = CursorSettings.Clamp(Thickness, MinThickness, MaxThickness, 3f);
         Speed = CursorSettings.Clamp(Speed, MinSpeed, MaxSpeed, 1f);
+        ColorCycleSpeed = CursorSettings.Clamp(ColorCycleSpeed, MinColorSpeed, MaxColorSpeed, 1f);
         Count = Math.Clamp(Count, MinCount, MaxCount);
         OutlineWidth = CursorSettings.Clamp(OutlineWidth, 0f, MaxOutline, 1f);
         Glow = CursorSettings.Clamp(Glow, 0f, MaxGlow, 8f);
@@ -196,8 +196,8 @@ public sealed class CircleSettings
     }
 
     /// <summary>Everything that changes how the circle looks, to tell when frames drawn earlier are still right.</summary>
-    public CircleLook Look => new(Style, Radius, Thickness, Speed, Count, Color, ColorCycle, OutlineColor, OutlineWidth,
-                                  FillColor, Glow);
+    public CircleLook Look => new(Style, Radius, Thickness, Speed, Count, Color, ColorCycle, ColorCycleSpeed, OutlineColor,
+                                  OutlineWidth, FillColor, Glow);
 
     public void CopyLookFrom(CircleSettings other)
     {
@@ -208,6 +208,7 @@ public sealed class CircleSettings
         Count = other.Count;
         Color = other.Color;
         ColorCycle = other.ColorCycle;
+        ColorCycleSpeed = other.ColorCycleSpeed;
         OutlineColor = other.OutlineColor;
         OutlineWidth = other.OutlineWidth;
         FillColor = other.FillColor;
@@ -218,7 +219,7 @@ public sealed class CircleSettings
 /// <summary>See <see cref="CircleSettings.Look"/>.</summary>
 public readonly record struct CircleLook(
     CircleStyle Style, float Radius, float Thickness, float Speed, int Count, Vector4 Color, bool ColorCycle,
-    Vector4 OutlineColor, float OutlineWidth, Vector4 FillColor, float Glow);
+    float ColorCycleSpeed, Vector4 OutlineColor, float OutlineWidth, Vector4 FillColor, float Glow);
 
 /// <summary>What the game is doing, as far as the visibility rules care.</summary>
 public readonly record struct GameSituation(
