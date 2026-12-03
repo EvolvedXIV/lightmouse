@@ -33,8 +33,9 @@ public enum CursorStatus
 /// <list type="bullet">
 /// <item>With the circle as part of the cursor: images of the game's cursor (or Lightmouse's arrow) with the circle
 /// around its hotspot, stepped through with SetCursor about 30 times a second, so the circle moves with the pointer
-/// exactly. The animation repeats (<see cref="FrameLoop"/>), so a worker thread draws each frame of one loop once and
-/// they are kept for the next loops; only a fade in or out is drawn as it happens.</item>
+/// exactly. The animation repeats (<see cref="FrameLoop"/>), so a worker thread draws the circle for each frame of one
+/// loop once and keeps it; each of the game's cursors gets its loop of frames by pasting the cursor on top, and a fade
+/// by scaling the circle's transparency, neither drawing again.</item>
 /// <item>Otherwise, for the game's arrow only: Lightmouse's arrow, drawn from the settings.</item>
 /// </list>
 /// Null (hidden cursor) always passes through. The game's arrow is Windows' own arrow with "Hardware Cursor: OS
@@ -48,12 +49,15 @@ internal sealed unsafe class CursorReplacer : IDisposable
     private const int FrameMilliseconds = 33;
     private const int MaxCachedImages = 32;
 
-    // Loops kept: the arrow and a couple of the game's other cursors (hand, text...). Each is at most 180 frames
-    // (6 seconds at 30 a second) and about 16 MB; a longer or bigger loop gets fewer frames a second.
-    private const int MaxLoops = 3;
+    // A loop is at most 180 frames (6 seconds at 30 a second) and about 16 MB; a longer or bigger loop gets fewer frames
+    // a second. Loops of cursor frames are kept for the game's cursors (arrow, hand, text...) up to these limits, the
+    // least recently shown dropped first; one comes back by pasting its cursor on the kept circle again.
     private const int MaxFramesPerLoop = 180;
     private const int MinFramesPerLoop = 24;
     private const long LoopBudgetBytes = 16L << 20;
+    private const int MaxLoops = 8;
+    private const int MaxCursorFrames = 720;       // Windows cursors (each holds two GDI bitmaps)
+    private const long CursorBudgetBytes = 64L << 20;
 
     private delegate nint SetCursorDelegate(nint cursor);
 
@@ -81,8 +85,10 @@ internal sealed unsafe class CursorReplacer : IDisposable
     private readonly Thread worker;
     private readonly AutoResetEvent wake = new(false);
     private volatile bool stopping;
+    private volatile bool forgetCircles;      // the circle is off: the worker drops the circle frames it keeps
     private bool loggedWorkerError;
-    private long framesDrawn;
+    private long circlesDrawn;
+    private long framesMade;
 
     private double lastReplaced = double.NegativeInfinity;
     private readonly HashSet<string> reported = [];
@@ -124,8 +130,11 @@ internal sealed unsafe class CursorReplacer : IDisposable
     public long Replaced { get; private set; }
     public long FramesShown { get; private set; }
 
-    /// <summary>Cursor frames drawn so far: stops going up once a loop is complete.</summary>
-    public long FramesDrawn => Interlocked.Read(ref framesDrawn);
+    /// <summary>Circle frames drawn so far (the costly part): stops going up once a loop is drawn.</summary>
+    public long CirclesDrawn => Interlocked.Read(ref circlesDrawn);
+
+    /// <summary>Cursor frames made from drawn circles so far: once per frame of each cursor's loop, and for each fade.</summary>
+    public long FramesMade => Interlocked.Read(ref framesMade);
 
     /// <summary>The loops of frames kept, for the debug window.</summary>
     public FrameCacheStats CacheStats { get; private set; } = new(0, 0, 0, 0);
@@ -295,8 +304,11 @@ internal sealed unsafe class CursorReplacer : IDisposable
         if (!circle.Enabled || !circle.PartOfCursor) {
             StopShowing();
             ClearLoops();
+            forgetCircles = true;
             return;
         }
+
+        forgetCircles = false;
 
         var requested = lastRequested;
         if (alpha <= 0f || requested == 0) {
@@ -405,17 +417,32 @@ internal sealed unsafe class CursorReplacer : IDisposable
             }
         }
 
-        while (loops.Count >= MaxLoops) {
+        var copy = circle.Clone();
+        var frames = LoopOf(copy);
+        var bytes = EstimatedBytes(copy, frames);
+        while (loops.Count > 0 && (loops.Count >= MaxLoops
+                                   || loops.Sum(l => l.Handles.Length) + frames.Count > MaxCursorFrames
+                                   || loops.Sum(l => EstimatedBytes(l.Circle, l.Frames)) + bytes > CursorBudgetBytes)) {
             Discard(loops.MinBy(l => l.LastUsed)!);
         }
 
-        var size = CursorComposer.EstimatedSize(circle);
-        var maxFrames = (int)Math.Clamp(LoopBudgetBytes / (4L * size * size), MinFramesPerLoop, MaxFramesPerLoop);
-        var copy = circle.Clone();
-        var loop = new FrameLoopSet(@base, arrow, copy, FrameLoop.For(copy, maxFrames));
+        var loop = new FrameLoopSet(@base, arrow, copy, frames);
         loops.Add(loop);
         UpdateStats();
         return loop;
+    }
+
+    // The same for every cursor with this circle, so they share the circle's frames.
+    private static FrameLoop LoopOf(CircleSettings circle)
+    {
+        var size = CursorComposer.EstimatedSize(circle);
+        return FrameLoop.For(circle, (int)Math.Clamp(LoopBudgetBytes / (4L * size * size), MinFramesPerLoop, MaxFramesPerLoop));
+    }
+
+    private static long EstimatedBytes(CircleSettings circle, FrameLoop frames)
+    {
+        var size = CursorComposer.EstimatedSize(circle);
+        return 4L * size * size * frames.Count;
     }
 
     private static nint DrawnAtOrBefore(FrameLoopSet loop, int index)
@@ -485,6 +512,28 @@ internal sealed unsafe class CursorReplacer : IDisposable
 
     private void WorkerLoop()
     {
+        // The circle alone for each frame of the loop for one look: the costly part, drawn once and kept while the look
+        // stays the same, whichever cursor it goes with and however faded.
+        var circlesLook = default(CircleLook?);
+        var circlesLoop = default(FrameLoop);
+        var circles = Array.Empty<CursorImage?>();
+        CursorImage CircleAt(CircleSettings circle, FrameLoop frames, int index)
+        {
+            var look = circle.Look;
+            if (circlesLook != look || circlesLoop != frames) {
+                circlesLook = look;
+                circlesLoop = frames;
+                circles = new CursorImage?[frames.Count];
+            }
+
+            if (circles[index] is not { } drawnCircle) {
+                drawnCircle = circles[index] = CursorComposer.DrawCircle(circle, frames.TimeOf(index));
+                Interlocked.Increment(ref circlesDrawn);
+            }
+
+            return drawnCircle;
+        }
+
         var images = new Dictionary<nint, CursorImage?>();
         CursorImage? ImageOf(nint @base, CursorImage? arrow)
         {
@@ -508,16 +557,23 @@ internal sealed unsafe class CursorReplacer : IDisposable
             var loop = fill;
             var index = live is null && loop is { Discarded: false } ? loop.TakeNext() : -1;
             if (live is null && index < 0) {
+                if (forgetCircles && circlesLook is not null) {
+                    circlesLook = null;
+                    circles = [];
+                }
+
                 wake.WaitOne(250);
                 continue;
             }
 
             try {
                 if (live is not null) {
-                    var image = CursorComposer.Compose(ImageOf(live.Base, live.OurArrow), live.Circle,
-                                                       clock.Elapsed.TotalSeconds, live.Alpha);
+                    // A fade: the kept circle at this alpha, no drawing.
+                    var frames = LoopOf(live.Circle);
+                    var circle = CircleAt(live.Circle, frames, frames.IndexAt(clock.Elapsed.TotalSeconds));
+                    var image = CursorComposer.Combine(circle, ImageOf(live.Base, live.OurArrow), live.Alpha);
                     var handle = HardwareCursor.Create(image);
-                    Interlocked.Increment(ref framesDrawn);
+                    Interlocked.Increment(ref framesMade);
                     if (handle != 0) {
                         var unshown = Interlocked.Exchange(ref published, new Frame(handle, live.Base, Owned: true));
                         if (unshown is not null) {
@@ -528,10 +584,10 @@ internal sealed unsafe class CursorReplacer : IDisposable
                     wake.WaitOne(FrameMilliseconds);
                 }
                 else {
-                    var image = CursorComposer.Compose(ImageOf(loop!.Base, loop.OurArrow), loop.Circle,
-                                                       loop.Frames.TimeOf(index), 1f);
+                    var circle = CircleAt(loop!.Circle, loop.Frames, index);
+                    var image = CursorComposer.Combine(circle, ImageOf(loop.Base, loop.OurArrow), 1f);
                     var handle = HardwareCursor.Create(image);
-                    Interlocked.Increment(ref framesDrawn);
+                    Interlocked.Increment(ref framesMade);
                     drawn.Enqueue(new DrawnFrame(loop, index, handle, 4L * image.Width * image.Height));
                 }
             }

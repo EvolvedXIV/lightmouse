@@ -21,49 +21,27 @@ public static class CursorComposer
         return Math.Min(MaxSize, (size + CursorRaster.SizeStep - 1) / CursorRaster.SizeStep * CursorRaster.SizeStep);
     }
 
+    /// <summary>
+    /// A cursor image with the circle: <see cref="Combine"/> of <see cref="DrawCircle"/>. Drawing the circle is the
+    /// costly part; keep its layers to combine again.
+    /// </summary>
     /// <param name="cursor">The cursor drawn on top, its hotspot at the circle's centre; null for the circle alone.</param>
     /// <param name="circle">The circle; null or <paramref name="alpha"/> 0 for none.</param>
-    public static CursorImage Compose(CursorImage? cursor, CircleSettings? circle, double seconds, float alpha)
-    {
-        var reach = circle is not null && alpha > 0f ? (int)MathF.Ceiling(circle.Extent) : 0;
-        var left = Math.Max(reach, cursor?.HotspotX ?? 0);
-        var top = Math.Max(reach, cursor?.HotspotY ?? 0);
-        var right = Math.Max(reach, cursor is null ? 1 : cursor.Width - cursor.HotspotX);
-        var bottom = Math.Max(reach, cursor is null ? 1 : cursor.Height - cursor.HotspotY);
+    public static CursorImage Compose(CursorImage? cursor, CircleSettings? circle, double seconds, float alpha) =>
+        Combine(circle is not null && alpha > 0f ? DrawCircle(circle, seconds) : null, cursor, alpha);
 
-        var size = Math.Max(left + right, top + bottom);
-        size = Math.Min(MaxSize, Math.Max(CursorRaster.SizeStep, (size + CursorRaster.SizeStep - 1) / CursorRaster.SizeStep * CursorRaster.SizeStep));
-        var hotX = Math.Min(left, size - 1);
-        var hotY = Math.Min(top, size - 1);
+    /// <summary>
+    /// The circle alone at a moment, fully opaque, its centre at the hotspot (straight alpha). This is the costly part
+    /// (0.6-3 ms for 96x96): the same for every cursor and every fade, so draw each frame of a loop once.
+    /// </summary>
+    public static CursorImage DrawCircle(CircleSettings circle, double seconds)
+    {
+        var reach = (int)MathF.Ceiling(circle.Extent);
+        var size = Fit(2 * reach);
+        var hot = Math.Min(reach, size - 1);
 
         var pixels = new Vector4[size * size];
-        if (circle is not null && alpha > 0f) {
-            CircleRaster.Draw(pixels, size, new Vector2(hotX + 0.5f, hotY + 0.5f), circle, seconds, alpha);
-        }
-
-        if (cursor is not null) {
-            var ox = hotX - cursor.HotspotX;
-            var oy = hotY - cursor.HotspotY;
-            for (var y = 0; y < cursor.Height; y++) {
-                var ty = y + oy;
-                if (ty < 0 || ty >= size) {
-                    continue;
-                }
-
-                for (var x = 0; x < cursor.Width; x++) {
-                    var tx = x + ox;
-                    if (tx < 0 || tx >= size) {
-                        continue;
-                    }
-
-                    var src = cursor.PixelRgba(x, y);
-                    if (src.W > 0f) {
-                        var i = ty * size + tx;
-                        pixels[i] = CircleRaster.Over(pixels[i], CircleRaster.Premultiply(src, 1f));
-                    }
-                }
-            }
-        }
+        CircleRaster.Draw(pixels, size, new Vector2(hot + 0.5f, hot + 0.5f), circle, seconds, 1f);
 
         var bgra = new byte[size * size * 4];
         for (var i = 0; i < pixels.Length; i++) {
@@ -79,8 +57,104 @@ public static class CursorComposer
             bgra[i * 4 + 3] = ToByte(a);
         }
 
+        return new CursorImage(size, size, bgra, hot, hot);
+    }
+
+    /// <summary>
+    /// A drawn circle (<see cref="DrawCircle"/>) at <paramref name="alpha"/> with a cursor on top, hotspots together:
+    /// copying pixels, no drawing (microseconds). Either may be null.
+    /// </summary>
+    public static CursorImage Combine(CursorImage? circle, CursorImage? cursor, float alpha)
+    {
+        if (alpha <= 0f) {
+            circle = null;
+        }
+
+        int Left(CursorImage? i) => i?.HotspotX ?? 0;
+        int Top(CursorImage? i) => i?.HotspotY ?? 0;
+        int Right(CursorImage? i) => i is null ? 1 : i.Width - i.HotspotX;
+        int Bottom(CursorImage? i) => i is null ? 1 : i.Height - i.HotspotY;
+
+        var left = Math.Max(Left(circle), Left(cursor));
+        var top = Math.Max(Top(circle), Top(cursor));
+        var size = Fit(Math.Max(left + Math.Max(Right(circle), Right(cursor)), top + Math.Max(Bottom(circle), Bottom(cursor))));
+        var hotX = Math.Min(left, size - 1);
+        var hotY = Math.Min(top, size - 1);
+        var bgra = new byte[size * size * 4];
+
+        if (circle is not null) {
+            CopyCircle(circle, hotX - circle.HotspotX, hotY - circle.HotspotY, size, Math.Clamp(alpha, 0f, 1f), bgra);
+        }
+
+        if (cursor is not null) {
+            PasteCursor(cursor, hotX - cursor.HotspotX, hotY - cursor.HotspotY, size, bgra);
+        }
+
         return new CursorImage(size, size, bgra, hotX, hotY);
     }
+
+    // The visible part of an image placed at (ox, oy) in a square of this size: its columns and rows.
+    private static (int X0, int X1, int Y0, int Y1) Overlap(CursorImage image, int ox, int oy, int size) =>
+        (Math.Max(0, -ox), Math.Min(image.Width, size - ox), Math.Max(0, -oy), Math.Min(image.Height, size - oy));
+
+    private static void CopyCircle(CursorImage circle, int ox, int oy, int size, float alpha, byte[] dst)
+    {
+        var (x0, x1, y0, y1) = Overlap(circle, ox, oy, size);
+        if (x1 <= x0) {
+            return;
+        }
+
+        var src = circle.Bgra;
+        for (var y = y0; y < y1; y++) {
+            var s = (y * circle.Width + x0) * 4;
+            var d = ((y + oy) * size + x0 + ox) * 4;
+            var length = (x1 - x0) * 4;
+            Buffer.BlockCopy(src, s, dst, d, length);
+            if (alpha < 1f) {
+                for (var i = d + 3; i < d + length; i += 4) {
+                    dst[i] = (byte)MathF.Round(dst[i] * alpha);
+                }
+            }
+        }
+    }
+
+    private static void PasteCursor(CursorImage cursor, int ox, int oy, int size, byte[] dst)
+    {
+        var (x0, x1, y0, y1) = Overlap(cursor, ox, oy, size);
+        var src = cursor.Bgra;
+        for (var y = y0; y < y1; y++) {
+            for (var x = x0; x < x1; x++) {
+                var s = (y * cursor.Width + x) * 4;
+                var sa = src[s + 3];
+                if (sa == 0) {
+                    continue;
+                }
+
+                var d = ((y + oy) * size + x + ox) * 4;
+                if (sa == 255 || dst[d + 3] == 0) {
+                    dst[d] = src[s];
+                    dst[d + 1] = src[s + 1];
+                    dst[d + 2] = src[s + 2];
+                    dst[d + 3] = sa;
+                    continue;
+                }
+
+                // The cursor's soft edge over the circle: "over" with straight alpha.
+                var fa = sa / 255f;
+                var ba = dst[d + 3] / 255f * (1f - fa);
+                var oa = fa + ba;
+                for (var c = 0; c < 3; c++) {
+                    dst[d + c] = ToByte((src[s + c] / 255f * fa + dst[d + c] / 255f * ba) / oa);
+                }
+
+                dst[d + 3] = ToByte(oa);
+            }
+        }
+    }
+
+    // Rounded up to the size step, at most the largest cursor.
+    private static int Fit(int size) =>
+        Math.Min(MaxSize, Math.Max(CursorRaster.SizeStep, (size + CursorRaster.SizeStep - 1) / CursorRaster.SizeStep * CursorRaster.SizeStep));
 
     private static byte ToByte(float v) => (byte)MathF.Round(Math.Clamp(v, 0f, 1f) * 255f);
 }

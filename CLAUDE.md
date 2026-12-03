@@ -26,13 +26,19 @@ How it works:
   `CursorReplacer.Update` and `Plugin.OnFrameworkUpdate` now run each part in its own try/catch.
 - **Circle in the cursor**: an overlay drawn with ImGui trails a fast pointer (seen in game), so by default
   (`CircleSettings.PartOfCursor`) the circle is drawn into the hardware cursor (seen working in game). Every style
-  repeats exactly after `CircleGeometry.LoopLength` (tested pixel for pixel; keep it so when changing a style), so a
-  worker thread in `CursorReplacer` composes (`CursorComposer`, `CircleRaster`, tested) each frame of one loop once:
-  whatever cursor the game asked for (or our arrow) with the circle around its hotspot. `FrameLoop` (tested) says which
-  frame shows when, about 30 a second. The framework thread `SetCursor`s the frame for the clock and the detour returns
-  it. Loops are kept for up to 3 of the game's cursors, and dropped when the look changes. Fades are drawn live.
-  Redrawing every frame (0.1.2.0, 0.1.3.0) cost 2-9% of a core, which the user found too much. Frames are at most
-  256 px. While the camera turns (cursor hidden) and over plugin windows the overlay draws the circle.
+  repeats exactly after `CircleGeometry.LoopLength` (tested pixel for pixel; keep it so when changing a style).
+  `FrameLoop` (tested) says which frame shows when, about 30 a second. A worker thread in `CursorReplacer` works in two
+  steps (`CursorComposer`, `CircleRaster`, tested):
+  - `DrawCircle`, the costly part (0.6-3 ms a frame): the circle alone for each frame of one loop, drawn once and kept
+    while the look stays the same.
+  - `Combine` (about 0.05 ms): pastes whatever cursor the game asked for (or our arrow) on a kept circle. That makes
+    each cursor's loop of HCURSORs (up to 8 cursors, 720 frames, 64 MB, least recently shown dropped first) and each
+    fade frame (the circle's alpha scaled).
+
+  The framework thread `SetCursor`s the frame for the clock and the detour returns it. Redrawing every frame (0.1.2.0,
+  0.1.3.0) cost 2-9% of a core, which the user found too much. The user also asked that switching cursors or fading
+  never draw the circle again. Frames are at most 256 px. While the camera turns (cursor hidden) and over plugin
+  windows the overlay draws the circle.
 - **Mouse state** (`Input/`): `GameReader` reads `UIInputData`, `Cursor`, `AtkStage.AtkCursor` and the conditions
   each framework update into a `GameSnapshot`; `RotationTracker` (tested) says the camera is turning when a button is
   held and the chosen rotation signal is on (default: the game hid its cursor), anchored where the button went down.
