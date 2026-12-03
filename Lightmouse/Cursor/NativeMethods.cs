@@ -69,6 +69,17 @@ internal static unsafe partial class NativeMethods
     [LibraryImport("user32.dll")]
     public static partial nint GetCursor();
 
+    /// <summary>IDC_ARROW: Windows' own arrow, which the game shows with "Hardware Cursor: OS Standard".</summary>
+    public const int IdcArrow = 32512;
+
+    public const int GclpHCursor = -12;
+
+    [LibraryImport("user32.dll", EntryPoint = "LoadCursorW")]
+    public static partial nint LoadCursor(nint instance, nint name);
+
+    [LibraryImport("user32.dll", EntryPoint = "GetClassLongPtrW")]
+    public static partial nint GetClassLongPtr(nint window, int index);
+
     [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool GetCursorPos(out Point point);

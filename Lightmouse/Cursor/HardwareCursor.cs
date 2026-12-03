@@ -140,6 +140,80 @@ internal static unsafe class HardwareCursor
         }
     }
 
+    /// <summary>A cursor's image as BGRA with straight alpha, and its hotspot; null if it can't be read.</summary>
+    public static CursorImage? ReadImage(nint cursor)
+    {
+        if (cursor == 0 || !GetIconInfo(cursor, out var info)) {
+            return null;
+        }
+
+        var dc = GetDC(0);
+        try {
+            var monochrome = info.ColorBitmap == 0;
+            var mask = Read(dc, info.MaskBitmap);
+            if (mask is null) {
+                return null;
+            }
+
+            var width = mask.Value.Width;
+            var height = monochrome ? mask.Value.Height / 2 : mask.Value.Height;
+            var color = monochrome ? null : Read(dc, info.ColorBitmap);
+            if (!monochrome && (color is null || color.Value.Width != width || color.Value.Height != height)) {
+                return null;
+            }
+
+            var hasAlpha = false;
+            if (color is { } c) {
+                for (var i = 3; i < c.Pixels.Length; i += 4) {
+                    if (c.Pixels[i] != 0) {
+                        hasAlpha = true;
+                        break;
+                    }
+                }
+            }
+
+            var bgra = new byte[width * height * 4];
+            for (var y = 0; y < height; y++) {
+                for (var x = 0; x < width; x++) {
+                    var i = (y * width + x) * 4;
+                    var opaque = mask.Value.Pixels[i] == 0; // AND mask: black keeps the image
+                    if (hasAlpha) {
+                        Array.Copy(color!.Value.Pixels, i, bgra, i, 4);
+                    }
+                    else if (color is { } colored) {
+                        if (opaque) {
+                            Array.Copy(colored.Pixels, i, bgra, i, 3);
+                            bgra[i + 3] = 255;
+                        }
+                    }
+                    else {
+                        // Monochrome: AND 0 + XOR 0 black, AND 0 + XOR 1 white, AND 1 + XOR 1 inverts the screen (drawn black).
+                        var xor = mask.Value.Pixels[((height + y) * width + x) * 4] != 0;
+                        if (opaque || xor) {
+                            var v = (byte)(opaque && xor ? 255 : 0);
+                            bgra[i] = v;
+                            bgra[i + 1] = v;
+                            bgra[i + 2] = v;
+                            bgra[i + 3] = 255;
+                        }
+                    }
+                }
+            }
+
+            return new CursorImage(width, height, bgra, info.HotspotX, info.HotspotY);
+        }
+        finally {
+            ReleaseDC(0, dc);
+            if (info.ColorBitmap != 0) {
+                DeleteObject(info.ColorBitmap);
+            }
+
+            if (info.MaskBitmap != 0) {
+                DeleteObject(info.MaskBitmap);
+            }
+        }
+    }
+
     private readonly record struct BitmapPixels(int Width, int Height, byte[] Pixels);
 
     /// <summary>A bitmap's pixels as 32-bit BGRA, rows top to bottom.</summary>

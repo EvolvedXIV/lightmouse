@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using Dalamud.Game.Command;
 using Dalamud.Interface.Windowing;
 using Dalamud.Plugin;
@@ -30,15 +31,20 @@ public sealed class Plugin : IDalamudPlugin
 
     internal PluginConfiguration Configuration { get; }
     internal GameReader Reader { get; } = new();
-    internal CursorSwapper Swapper { get; } = new();
+    internal CursorReplacer Cursor { get; }
     internal Overlay Overlay { get; }
+    internal CircleVisibility Visibility { get; } = new();
+
+    /// <summary>Seconds since the plugin started: the animations' clock, shared so previews move in step.</summary>
+    internal Stopwatch Clock { get; } = Stopwatch.StartNew();
 
     public Plugin(IDalamudPluginInterface pluginInterface)
     {
         pluginInterface.Create<Service>();
 
         Configuration = PluginConfiguration.Load();
-        Overlay = new Overlay(Configuration, Reader);
+        Cursor = new CursorReplacer(Clock);
+        Overlay = new Overlay(this);
 
         configWindow = new ConfigWindow(this);
         debugWindow = new DebugWindow(this);
@@ -71,13 +77,13 @@ public sealed class Plugin : IDalamudPlugin
         configWindow.SaveIfNeeded(force: true);
         configWindow.Dispose();
 
-        // Give the game its own arrow back, on the game window's thread (SetCursor works per thread).
+        // Unhook and give the game its own arrow back, on the game window's thread (SetCursor works per thread).
         try {
             if (Service.Framework.IsInFrameworkUpdateThread) {
-                Swapper.Dispose();
+                Cursor.Dispose();
             }
             else {
-                Service.Framework.RunOnFrameworkThread(Swapper.Dispose).Wait(TimeSpan.FromSeconds(2));
+                Service.Framework.RunOnFrameworkThread(Cursor.Dispose).Wait(TimeSpan.FromSeconds(2));
             }
         }
         catch (Exception e) {
@@ -89,7 +95,12 @@ public sealed class Plugin : IDalamudPlugin
     {
         try {
             Reader.Update(Configuration.Debug.RotationSignal);
-            Swapper.Update(Configuration.Cursor, Configuration.Debug);
+            var snapshot = Reader.Current;
+            Visibility.Update(Configuration.Circle, snapshot.Situation, (float)framework.UpdateDelta.TotalSeconds);
+
+            // The cursor is hidden while the camera turns: the overlay draws the circle then.
+            var circleInCursor = snapshot.Rotating ? 0f : Visibility.Alpha;
+            Cursor.Update(Configuration.Cursor, Configuration.Circle, circleInCursor);
         }
         catch (Exception e) {
             if (!loggedUpdateError) {

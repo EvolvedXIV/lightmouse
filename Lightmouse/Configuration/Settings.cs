@@ -159,7 +159,16 @@ public sealed class CircleSettings
     /// <summary>Width of the soft glow around the shapes, in pixels; 0 = none.</summary>
     public float Glow = 8f;
 
+    /// <summary>
+    /// Draw the circle into the hardware cursor, so it stays exactly on the pointer however fast the mouse moves. Off:
+    /// drawn over the game like a window, which trails the pointer by a frame or more.
+    /// </summary>
+    public bool PartOfCursor = true;
+
     public VisibilityRules Rules = new();
+
+    /// <summary>A copy to draw from on another thread while the settings window changes this one.</summary>
+    public CircleSettings Clone() => (CircleSettings)MemberwiseClone();
 
     /// <summary>Whether <see cref="Count"/> matters for <see cref="Style"/>.</summary>
     public static bool UsesCount(CircleStyle style) => style is CircleStyle.Dashes or CircleStyle.Orbit or CircleStyle.Ripple;
@@ -272,14 +281,10 @@ public sealed class VisibilityRules
 [Serializable]
 public sealed class DebugSettings
 {
-    /// <summary>Slot of the game's cursor list to replace; -1 finds the arrow by name.</summary>
-    public int ArrowSlot = -1;
-
     public RotationSignal RotationSignal = RotationSignal.Auto;
 
     public void Sanitize()
     {
-        ArrowSlot = Math.Clamp(ArrowSlot, -1, 15);
         if (!Enum.IsDefined(RotationSignal)) {
             RotationSignal = RotationSignal.Auto;
         }

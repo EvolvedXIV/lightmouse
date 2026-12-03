@@ -1,36 +1,23 @@
 using System;
-using System.Diagnostics;
 using Dalamud.Bindings.ImGui;
-using Lightmouse.Configuration;
+using Lightmouse.Cursor;
 using Lightmouse.Input;
 
 namespace Lightmouse.Rendering;
 
 /// <summary>
-/// Draws the circle around the cursor and the rotation dot on ImGui's foreground draw list, above the game and every
-/// plugin window. Dalamud doesn't call it in cutscenes, in GPose or while the game's UI is hidden.
+/// Draws the rotation dot, and the circle whenever it isn't part of the hardware cursor (turned off in the settings,
+/// while the camera turns and the game hides its cursor, over plugin windows, or if the game's cursor can't be
+/// changed), on ImGui's foreground draw list above the game and every plugin window. Drawn like this the circle
+/// trails a fast-moving pointer by a frame or more. Dalamud doesn't call it in cutscenes, in GPose or while the game's
+/// UI is hidden.
 /// </summary>
 internal sealed class Overlay
 {
-    private const float FadeSeconds = 0.2f;
-
-    private readonly PluginConfiguration config;
-    private readonly GameReader reader;
-    private readonly Stopwatch clock = Stopwatch.StartNew();
-    private float circleAlpha;
+    private readonly Plugin plugin;
     private bool loggedError;
 
-    public Overlay(PluginConfiguration config, GameReader reader)
-    {
-        this.config = config;
-        this.reader = reader;
-    }
-
-    /// <summary>Set by the settings window: show the circle whatever its rules say.</summary>
-    public bool IgnoreRules { get; set; }
-
-    /// <summary>Seconds since the plugin started, shared by the previews so they move in step.</summary>
-    public double Seconds => clock.Elapsed.TotalSeconds;
+    public Overlay(Plugin plugin) => this.plugin = plugin;
 
     public void Draw()
     {
@@ -47,26 +34,26 @@ internal sealed class Overlay
 
     private void DrawInner()
     {
-        var snapshot = reader.Current;
+        var snapshot = plugin.Reader.Current;
         if (!snapshot.Valid) {
-            circleAlpha = 0f;
             return;
         }
 
+        var config = plugin.Configuration;
         var viewport = ImGui.GetMainViewport();
         var drawList = ImGui.GetForegroundDrawList();
-
-        // Read the mouse again right before drawing: closer to where the hardware cursor is than the framework's read.
-        var position = GameReader.ClientCursorPosition() ?? snapshot.Position;
-        var inside = position.X >= 0f && position.Y >= 0f && position.X < viewport.Size.X && position.Y < viewport.Size.Y;
         var rotating = snapshot.Rotating;
-        var center = viewport.Pos + (rotating ? snapshot.Anchor : position);
 
-        var circle = config.Circle;
-        var wanted = circle.Enabled && (inside || rotating) && (IgnoreRules || circle.Rules.Allows(snapshot.Situation));
-        var step = ImGui.GetIO().DeltaTime / FadeSeconds;
-        circleAlpha = Math.Clamp(circleAlpha + (wanted ? step : -step), 0f, 1f);
-        OverlayRenderer.DrawCircle(drawList, center, circle, Seconds, circleAlpha);
+        var alpha = plugin.Visibility.Alpha;
+        if (alpha > 0f && !plugin.Cursor.ShowsCircle(NativeMethods.GetCursor())) {
+            // Read the mouse again right before drawing: closer to where the pointer is than the framework's read.
+            var position = GameReader.ClientCursorPosition() ?? snapshot.Position;
+            var inside = position.X >= 0f && position.Y >= 0f && position.X < viewport.Size.X && position.Y < viewport.Size.Y;
+            if (inside || rotating) {
+                var center = viewport.Pos + (rotating ? snapshot.Anchor : position);
+                OverlayRenderer.DrawCircle(drawList, center, config.Circle, plugin.Clock.Elapsed.TotalSeconds, alpha);
+            }
+        }
 
         if (config.Dot.Enabled && rotating) {
             OverlayRenderer.DrawDot(drawList, viewport.Pos + snapshot.Anchor, config.Dot);
