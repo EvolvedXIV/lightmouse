@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Numerics;
 using System.Text;
@@ -35,7 +36,15 @@ internal sealed class DebugWindow : Window
 
     public override void Draw()
     {
-        var text = Describe();
+        string text;
+        try {
+            text = Describe();
+        }
+        catch (Exception e) {
+            // Show what broke instead of failing to draw (0.1.0 and 0.1.1 did).
+            text = $"Could not read everything: {e}";
+        }
+
         if (ImGui.Button("Copy to clipboard")) {
             ImGui.SetClipboardText(text);
         }
@@ -98,7 +107,6 @@ internal sealed class DebugWindow : Window
         var labels = new[]
         {
             handle == c.OsArrow ? "Windows arrow" : null,
-            handle == c.SlotArrow ? "arrow slot" : null,
             handle == c.LearnedArrow ? "learned arrow" : null,
             handle == c.ManualArrow ? "chosen" : null,
         }.Where(l => l is not null).ToArray();
@@ -114,7 +122,10 @@ internal sealed class DebugWindow : Window
         sb.AppendLine();
         sb.AppendLine("Cursor");
         sb.AppendLine($"  status {c.Status}{(c.HookError is null ? string.Empty : $" ({c.HookError})")}, SetCursor calls {c.Calls}, replaced {c.Replaced}");
-        sb.AppendLine($"  ours 0x{c.OurHandle:X}, Windows arrow 0x{c.OsArrow:X}, slot arrow 0x{c.SlotArrow:X}, learned 0x{c.LearnedArrow:X}, chosen 0x{c.ManualArrow:X}");
+        sb.AppendLine($"  ours 0x{c.OurHandle:X}, Windows arrow 0x{c.OsArrow:X}, learned 0x{c.LearnedArrow:X}, chosen 0x{c.ManualArrow:X}");
+        if (c.LastError is not null) {
+            sb.AppendLine($"  error: {c.LastError}");
+        }
         var shown = NativeMethods.GetCursor();
         sb.AppendLine($"  game asked for 0x{c.LastRequested:X}, Windows shows 0x{shown:X}{(c.ShowsCircle(shown) ? " (cursor with circle)" : shown == c.OurHandle && shown != 0 ? " (our arrow)" : string.Empty)}, window class cursor 0x{NativeMethods.GetClassLongPtr(Service.PluginInterface.UiBuilder.WindowHandlePtr, NativeMethods.GclpHCursor):X}");
         sb.AppendLine($"  circle frame 0x{c.FrameHandle:X}, frames shown {c.FramesShown}, circle alpha {plugin.Visibility.Alpha:0.00}");
@@ -127,9 +138,7 @@ internal sealed class DebugWindow : Window
             sb.AppendLine($"  seen 0x{handle:X}{Label(handle)}: {counts.WithArrow} with Arrow, {counts.Other} otherwise");
         }
 
-        foreach (var (index, name, handle) in CursorReplacer.ReadSlots().Where(e => e.Handle != 0 || e.Name.Length > 0)) {
-            sb.AppendLine($"  slot [{index,2}] 0x{handle:X} {name}");
-        }
+        sb.AppendLine($"  game's cursor list (layout unconfirmed): {string.Join(" ", CursorReplacer.ReadSlots().Select(v => $"{v:X}"))}");
 
         sb.AppendLine();
         sb.AppendLine("Game cursor");

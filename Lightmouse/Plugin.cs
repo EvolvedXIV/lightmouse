@@ -27,7 +27,8 @@ public sealed class Plugin : IDalamudPlugin
     private readonly WindowSystem windowSystem = new("Lightmouse");
     private readonly ConfigWindow configWindow;
     private readonly DebugWindow debugWindow;
-    private bool loggedUpdateError;
+    private bool loggedReaderError;
+    private bool loggedCursorError;
 
     internal PluginConfiguration Configuration { get; }
     internal GameReader Reader { get; } = new();
@@ -93,19 +94,27 @@ public sealed class Plugin : IDalamudPlugin
 
     private void OnFrameworkUpdate(IFramework framework)
     {
+        // Each part on its own, so one failing doesn't stop the others.
         try {
             Reader.Update(Configuration.Debug.RotationSignal);
-            var snapshot = Reader.Current;
-            Visibility.Update(Configuration.Circle, snapshot.Situation, (float)framework.UpdateDelta.TotalSeconds);
+            Visibility.Update(Configuration.Circle, Reader.Current.Situation, (float)framework.UpdateDelta.TotalSeconds);
+        }
+        catch (Exception e) {
+            if (!loggedReaderError) {
+                Service.Log.Error(e, "Lightmouse could not read the game's mouse state");
+                loggedReaderError = true;
+            }
+        }
 
+        try {
             // The cursor is hidden while the camera turns: the overlay draws the circle then.
-            var circleInCursor = snapshot.Rotating ? 0f : Visibility.Alpha;
+            var circleInCursor = Reader.Current.Rotating ? 0f : Visibility.Alpha;
             Cursor.Update(Configuration.Cursor, Configuration.Circle, circleInCursor);
         }
         catch (Exception e) {
-            if (!loggedUpdateError) {
-                Service.Log.Error(e, "Lightmouse update failed");
-                loggedUpdateError = true;
+            if (!loggedCursorError) {
+                Service.Log.Error(e, "Lightmouse cursor update failed");
+                loggedCursorError = true;
             }
         }
     }
