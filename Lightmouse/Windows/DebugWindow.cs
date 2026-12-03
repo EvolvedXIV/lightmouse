@@ -6,13 +6,12 @@ using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
 using Lightmouse.Configuration;
 using Lightmouse.Cursor;
-using Lightmouse.Input;
 
 namespace Lightmouse.Windows;
 
 /// <summary>
 /// What the game reports about the mouse and its cursors, live, to confirm in game what can't be tested elsewhere:
-/// which cursor slot is the arrow, and how camera rotation shows. "Copy" puts it all on the clipboard.
+/// which cursor handle is the arrow, and how camera rotation shows. "Copy" puts it all on the clipboard.
 /// </summary>
 internal sealed class DebugWindow : Window
 {
@@ -30,7 +29,7 @@ internal sealed class DebugWindow : Window
     public DebugWindow(Plugin plugin) : base("Lightmouse debug###LightmouseDebug")
     {
         this.plugin = plugin;
-        Size = new Vector2(520, 620);
+        Size = new Vector2(560, 680);
         SizeCondition = ImGuiCond.FirstUseEver;
     }
 
@@ -45,14 +44,12 @@ internal sealed class DebugWindow : Window
         ImGui.TextDisabled("Paste it to whoever is fixing Lightmouse.");
 
         var debug = plugin.Configuration.Debug;
-        var changed = false;
-        ImGui.SetNextItemWidth(Widgets.ItemWidth);
-        changed |= ImGui.SliderInt("Arrow slot (-1 = by name)", ref debug.ArrowSlot, -1, 15, "%d", ImGuiSliderFlags.AlwaysClamp);
-        changed |= Widgets.EnumCombo("Rotation signal", ref debug.RotationSignal, Signals);
-        if (changed) {
+        if (Widgets.EnumCombo("Rotation signal", ref debug.RotationSignal, Signals)) {
             plugin.Configuration.Sanitize();
             plugin.Configuration.Save();
         }
+
+        DrawHandles();
 
         ImGui.Separator();
         using var child = ImRaii.Child("##state");
@@ -61,23 +58,77 @@ internal sealed class DebugWindow : Window
         }
     }
 
+    // The handles the game passed to SetCursor, with a button to treat one as the arrow for this session.
+    private void DrawHandles()
+    {
+        var cursor = plugin.Cursor;
+        ImGui.TextUnformatted("Cursors the game has set (calls while its UI cursor type was Arrow / otherwise):");
+        ImGui.SameLine();
+        if (ImGui.SmallButton("Forget")) {
+            cursor.ForgetLearned();
+        }
+
+        using var table = ImRaii.Table("##handles", 3, ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.SizingFixedFit);
+        if (!table) {
+            return;
+        }
+
+        foreach (var (handle, counts) in cursor.SeenHandles().OrderByDescending(e => e.Value.WithArrow + e.Value.Other).Take(12)) {
+            ImGui.TableNextRow();
+            ImGui.TableNextColumn();
+            ImGui.TextUnformatted($"0x{handle:X}{Label(handle)}");
+            ImGui.TableNextColumn();
+            ImGui.TextUnformatted($"{counts.WithArrow} / {counts.Other}");
+            ImGui.TableNextColumn();
+            using var id = ImRaii.PushId(handle.ToString());
+            if (cursor.ManualArrow == handle) {
+                if (ImGui.SmallButton("Stop using as arrow")) {
+                    cursor.ManualArrow = 0;
+                }
+            }
+            else if (ImGui.SmallButton("Use as arrow")) {
+                cursor.ManualArrow = handle;
+            }
+        }
+    }
+
+    private string Label(nint handle)
+    {
+        var c = plugin.Cursor;
+        var labels = new[]
+        {
+            handle == c.OsArrow ? "Windows arrow" : null,
+            handle == c.SlotArrow ? "arrow slot" : null,
+            handle == c.LearnedArrow ? "learned arrow" : null,
+            handle == c.ManualArrow ? "chosen" : null,
+        }.Where(l => l is not null).ToArray();
+        return labels.Length == 0 ? string.Empty : $" ({string.Join(", ", labels)})";
+    }
+
     private string Describe()
     {
         var s = plugin.Reader.Current;
-        var swapper = plugin.Swapper;
+        var c = plugin.Cursor;
         var sb = new StringBuilder();
         sb.AppendLine($"Lightmouse {typeof(Plugin).Assembly.GetName().Version}{(Plugin.IsTestingBuild ? " (testing)" : string.Empty)}");
         sb.AppendLine();
-        sb.AppendLine("Cursor swap");
-        sb.AppendLine($"  status {swapper.Status}, slot {swapper.Slot}, ours 0x{swapper.OurHandle:X}, game's 0x{swapper.OriginalHandle:X}");
-        if (swapper.GameArrow is { } m) {
+        sb.AppendLine("Cursor");
+        sb.AppendLine($"  status {c.Status}{(c.HookError is null ? string.Empty : $" ({c.HookError})")}, SetCursor calls {c.Calls}, replaced {c.Replaced}");
+        sb.AppendLine($"  ours 0x{c.OurHandle:X}, Windows arrow 0x{c.OsArrow:X}, slot arrow 0x{c.SlotArrow:X}, learned 0x{c.LearnedArrow:X}, chosen 0x{c.ManualArrow:X}");
+        var shown = NativeMethods.GetCursor();
+        sb.AppendLine($"  game asked for 0x{c.LastRequested:X}, Windows shows 0x{shown:X}{(c.ShowsCircle(shown) ? " (cursor with circle)" : shown == c.OurHandle && shown != 0 ? " (our arrow)" : string.Empty)}, window class cursor 0x{NativeMethods.GetClassLongPtr(Service.PluginInterface.UiBuilder.WindowHandlePtr, NativeMethods.GclpHCursor):X}");
+        sb.AppendLine($"  circle frame 0x{c.FrameHandle:X}, frames shown {c.FramesShown}, circle alpha {plugin.Visibility.Alpha:0.00}");
+        if (c.GameArrowSize is { } m) {
             sb.AppendLine($"  game's arrow: image {m.Width}x{m.Height}, visible {m.VisibleWidth}x{m.VisibleHeight}, hotspot {m.HotspotX},{m.HotspotY}, alpha {m.HasAlpha}");
         }
 
-        sb.AppendLine($"  arrow height built {swapper.BuiltSize:0.#} px");
-        sb.AppendLine($"  Windows cursor now 0x{NativeMethods.GetCursor():X}");
-        foreach (var (index, name, handle) in CursorSwapper.ReadSlots().Where(e => e.Handle != 0 || e.Name.Length > 0)) {
-            sb.AppendLine($"  [{index,2}] 0x{handle:X} {name}");
+        sb.AppendLine($"  arrow height built {c.BuiltSize:0.#} px");
+        foreach (var (handle, counts) in c.SeenHandles().OrderByDescending(e => e.Value.WithArrow + e.Value.Other).Take(12)) {
+            sb.AppendLine($"  seen 0x{handle:X}{Label(handle)}: {counts.WithArrow} with Arrow, {counts.Other} otherwise");
+        }
+
+        foreach (var (index, name, handle) in CursorReplacer.ReadSlots().Where(e => e.Handle != 0 || e.Name.Length > 0)) {
+            sb.AppendLine($"  slot [{index,2}] 0x{handle:X} {name}");
         }
 
         sb.AppendLine();

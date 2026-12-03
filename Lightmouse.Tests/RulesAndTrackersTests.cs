@@ -105,9 +105,8 @@ public class RulesTests
         Assert.Equal(CursorSettings.MaxOutline, cursor.OutlineWidth);
         Assert.Equal(ArrowShape.Classic, cursor.Shape);
 
-        var debug = new DebugSettings { ArrowSlot = 40, RotationSignal = (RotationSignal)9 };
+        var debug = new DebugSettings { RotationSignal = (RotationSignal)9 };
         debug.Sanitize();
-        Assert.Equal(15, debug.ArrowSlot);
         Assert.Equal(RotationSignal.Auto, debug.RotationSignal);
     }
 }

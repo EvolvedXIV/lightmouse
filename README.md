@@ -12,15 +12,17 @@ follow.
   shows a dot where you pressed, with its own size and colours.
 - **Animated circle.** A circle around the cursor in one of eight styles: still ring, pulse, spinning dashes, ripple,
   comet, orbiting dots, twin arcs or prism. Radius, thickness, speed, colour (or a colour cycle), outline, a
-  see-through fill and a glow are all adjustable, and eight presets get you started.
+  see-through fill and a glow are all adjustable, and eight presets get you started. It is drawn into the hardware
+  cursor, so it stays exactly on the pointer however fast the mouse moves (it can also be drawn as an overlay).
 - **When the circle shows.** Always, or only in combat, out of combat, in a duty, in PvP or with your weapon drawn (any
   of those ticked); hidden while turning the camera, or only then; and optionally only for a few seconds after the
   mouse moves. Dalamud hides it in cutscenes, in GPose and while the game's UI is hidden.
 
 Open the settings with `/lightmouse`. `/lightmouse debug` shows what the game reports about the mouse.
 
-Colours all have transparency. The cursor needs the game's hardware cursor: with the software cursor turned on in the
-game's System Configuration, only the dot and the circle work.
+Colours all have transparency. Works with either *Hardware Cursor* setting in the game's System Configuration (OS
+Standard or FFXIV Custom); with the software cursor, the cursor colours don't apply and the circle is drawn as an
+overlay.
 
 ## Installing
 

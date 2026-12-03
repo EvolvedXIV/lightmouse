@@ -69,7 +69,7 @@ internal sealed class ConfigWindow : Window, IDisposable
 
     public override void OnClose()
     {
-        plugin.Overlay.IgnoreRules = false;
+        plugin.Visibility.IgnoreRules = false;
         SaveIfNeeded(force: true);
     }
 
@@ -131,7 +131,7 @@ internal sealed class ConfigWindow : Window, IDisposable
             changed |= Widgets.EnumCombo("Shape", ref c.Shape, Shapes);
 
             changed |= ImGui.Checkbox("Same size as the game's arrow", ref c.MatchGameSize);
-            var arrow = plugin.Swapper.GameArrow;
+            var arrow = plugin.Cursor.GameArrowSize;
             Widgets.HelpMarker(arrow is { VisibleHeight: > 0 } a
                 ? $"The game's arrow is {a.VisibleHeight} pixels tall (in a {a.Width}x{a.Height} image). Change its size in the game's System Configuration."
                 : "Measured from the game's own arrow once Lightmouse has seen it.");
@@ -155,19 +155,25 @@ internal sealed class ConfigWindow : Window, IDisposable
 
     private void DrawCursorStatus()
     {
-        var swapper = plugin.Swapper;
-        var (color, text) = swapper.Status switch
+        var cursor = plugin.Cursor;
+        var (color, text) = cursor.Status switch
         {
-            SwapStatus.Active => (ImGuiColors.HealerGreen, $"Active: the game's arrow (slot {swapper.Slot}) is replaced."),
-            SwapStatus.Off => (ImGuiColors.DalamudGrey, "Off: the game's own cursor shows."),
-            SwapStatus.SoftwareCursor => (ImGuiColors.DalamudYellow,
-                                          "The game is using its software cursor (System Configuration). Lightmouse can only recolour the hardware cursor."),
-            SwapStatus.Failed => (ImGuiColors.DalamudRed, "Windows refused to create the cursor; see /xllog."),
-            _ => (ImGuiColors.DalamudGrey, "Waiting for the game's cursor."),
+            CursorStatus.Active => (ImGuiColors.HealerGreen, "Active: the game's arrow is replaced."),
+            CursorStatus.Off => (ImGuiColors.DalamudGrey, "Off: the game's own cursor shows."),
+            CursorStatus.HookFailed => (ImGuiColors.DalamudRed, $"Could not watch the game's cursor ({cursor.HookError}); see /xllog."),
+            CursorStatus.BuildFailed => (ImGuiColors.DalamudRed, "Windows refused to create the cursor; see /xllog."),
+            _ => (ImGuiColors.DalamudGrey, "Ready. Move the mouse over the game: the arrow changes once the game shows it."),
         };
 
-        using var textColor = ImRaii.PushColor(ImGuiCol.Text, color);
-        ImGui.TextWrapped(text);
+        using (ImRaii.PushColor(ImGuiCol.Text, color)) {
+            ImGui.TextWrapped(text);
+        }
+
+        if (plugin.Reader.Current.UseSoftwareCursor) {
+            using var warning = ImRaii.PushColor(ImGuiCol.Text, ImGuiColors.DalamudYellow);
+            ImGui.TextWrapped("The game seems to be using its software cursor. Lightmouse can only recolour a hardware cursor " +
+                              "(System Configuration: Hardware Cursor).");
+        }
     }
 
     private void DrawArrowPreview()
@@ -189,8 +195,8 @@ internal sealed class ConfigWindow : Window, IDisposable
     private void EnsureArrowTexture()
     {
         var c = config.Cursor;
-        var size = c.MatchGameSize && plugin.Swapper.GameArrow is { VisibleHeight: > 0 } arrow
-            ? CursorSwapper.MatchedSize(arrow, c)
+        var size = c.MatchGameSize && plugin.Cursor.GameArrowSize is { VisibleHeight: > 0 } arrow
+            ? CursorReplacer.MatchedSize(arrow, c)
             : c.Size;
         var key = (c.Shape, size, c.OutlineWidth, c.Fill, c.Outline, c.Shadow);
         if (arrowKey != key || arrowTexture is null) {
@@ -279,6 +285,14 @@ internal sealed class ConfigWindow : Window, IDisposable
                                      "A see-through disc inside the ring. Raise its transparency slider (the bar on the right of the colour picker) to show it.");
             changed |= Widgets.Slider("Glow", ref s.Glow, 0f, CircleSettings.MaxGlow, "%.0f px");
 
+            changed |= ImGui.Checkbox("Part of the mouse cursor (no lag)", ref s.PartOfCursor);
+            Widgets.HelpMarker("Draws the circle into the hardware cursor, so it stays exactly on the pointer however fast the mouse " +
+                               "moves. Off: drawn over the game like a window, which trails a fast pointer a little. While the camera " +
+                               "turns and over plugin windows it is drawn the second way.");
+            if (s.PartOfCursor && s.Extent * 2f > Cursor.CursorComposer.MaxSize) {
+                ImGui.TextColored(ImGuiColors.DalamudYellow, $"Too big for a cursor ({Cursor.CursorComposer.MaxSize} px): the edges are cut off.");
+            }
+
             Widgets.SectionHeader("Preview");
             DrawCirclePreview(s);
 
@@ -297,7 +311,7 @@ internal sealed class ConfigWindow : Window, IDisposable
         var drawList = ImGui.GetWindowDrawList();
         var center = (min + max) / 2f;
         drawList.PushClipRect(min, max, true);
-        OverlayRenderer.DrawCircle(drawList, center, s, plugin.Overlay.Seconds, 1f);
+        OverlayRenderer.DrawCircle(drawList, center, s, plugin.Clock.Elapsed.TotalSeconds, 1f);
         EnsureArrowTexture();
         if (arrowTexture is not null && arrowImage is not null) {
             var topLeft = center - new Vector2(arrowImage.HotspotX, arrowImage.HotspotY);
@@ -351,9 +365,9 @@ internal sealed class ConfigWindow : Window, IDisposable
 
         Widgets.HelpMarker("Helps find the cursor: the circle shows when the mouse moves and fades out once it stops.");
 
-        var ignore = plugin.Overlay.IgnoreRules;
+        var ignore = plugin.Visibility.IgnoreRules;
         if (ImGui.Checkbox("Show it now, ignoring these rules, while this window is open", ref ignore)) {
-            plugin.Overlay.IgnoreRules = ignore;
+            plugin.Visibility.IgnoreRules = ignore;
         }
 
         ImGui.TextDisabled("Dalamud hides it in cutscenes, in GPose and while the game's UI is hidden.");

@@ -17,18 +17,26 @@ off and update `repo.json` through a PR on that repository (see the skill's `ref
 How it works:
 
 - **Cursor** (`Cursor/`): `CursorRaster` (tested) draws the arrow from `ArrowShapes` into a BGRA image (signed
-  distance, straight alpha); `HardwareCursor` turns it into a Windows cursor (`CreateIconIndirect`); `CursorSwapper`
-  puts that handle into the game's own cursor list (`FFXIVClientStructs...Input.Cursor.CursorHandles`) in the arrow's
-  slot, and puts the game's handle back when turned off or unloaded. Framework thread only (`SetCursor` is per
-  thread). Not with the game's software cursor (`Cursor.UseSoftwareCursor`).
+  distance, straight alpha); `HardwareCursor` turns it into a Windows cursor (`CreateIconIndirect`). `CursorReplacer`
+  hooks the game's `SetCursor` import (Dalamud hooks the same entry; they chain) and passes our handle instead of the
+  game's arrow: Windows' `IDC_ARROW` ("Hardware Cursor: OS Standard"), the arrow slot of the game's cursor list, or the
+  handle `ArrowLearner` (tested) sees used while `AtkCursor.Type` is Arrow. Null (hidden) and other cursors pass
+  through. 0.1.0.0 wrote our handle into `Cursor.CursorHandles` instead: that did nothing in game, in either mode.
+  Not with the game's software cursor.
+- **Circle in the cursor**: an overlay drawn with ImGui trails a fast pointer (seen in game), so by default
+  (`CircleSettings.PartOfCursor`) the circle is drawn into the hardware cursor. A worker thread in `CursorReplacer`
+  composes (`CursorComposer`, `CircleRaster`, tested) whatever cursor the game asked for (or our arrow) with the circle
+  around its hotspot about 30 times a second; the framework thread `SetCursor`s each frame and the detour returns it.
+  Frames are at most 256 px. While the camera turns (cursor hidden) and over plugin windows the overlay draws it.
 - **Mouse state** (`Input/`): `GameReader` reads `UIInputData`, `Cursor`, `AtkStage.AtkCursor` and the conditions
   each framework update into a `GameSnapshot`; `RotationTracker` (tested) says the camera is turning when a button is
   held and the chosen rotation signal is on (default: the game hid its cursor), anchored where the button went down.
 - **Overlay** (`Rendering/`): `CircleGeometry` (tested) gives each style's arcs and dots at a time; `OverlayRenderer`
-  strokes them (glow, outline, colour) with ImGui; `Overlay` draws circle and dot on the foreground draw list,
-  rereading the cursor position (`GetCursorPos`) right before drawing. `VisibilityRules` (in
+  strokes them (glow, outline, colour) with ImGui; `Overlay` draws the dot, and the circle when Windows isn't showing a
+  cursor frame with it, on the foreground draw list. `CircleVisibility` (tested) fades it by `VisibilityRules` (in
   `Configuration/Settings.cs`, tested): situations combine with OR, the camera and movement filters with AND.
-- `/lightmouse debug` (`Windows/DebugWindow.cs`) shows everything the game reports about the mouse, the cursor slots,
-  and lets the arrow slot and the rotation signal be overridden; "Copy to clipboard" for bug reports.
+- `/lightmouse debug` (`Windows/DebugWindow.cs`) shows everything the game reports about the mouse, the handles the
+  game passed to `SetCursor` (with "Use as arrow" to pick one for the session), the cursor slots, and lets the rotation
+  signal be overridden; "Copy to clipboard" for bug reports.
 
 Saved settings store enums by number: new `CircleStyle`, `ArrowShape` etc. values go at the end.
