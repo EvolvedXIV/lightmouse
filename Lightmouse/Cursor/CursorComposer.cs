@@ -14,6 +14,13 @@ public static class CursorComposer
     /// <summary>Largest cursor Windows handles well; anything further out is cut off.</summary>
     public const int MaxSize = 256;
 
+    /// <summary>About how many pixels wide a frame with this circle is, for memory budgets: the cursor usually fits.</summary>
+    public static int EstimatedSize(CircleSettings circle)
+    {
+        var size = Math.Max(64, 2 * (int)MathF.Ceiling(circle.Extent));
+        return Math.Min(MaxSize, (size + CursorRaster.SizeStep - 1) / CursorRaster.SizeStep * CursorRaster.SizeStep);
+    }
+
     /// <param name="cursor">The cursor drawn on top, its hotspot at the circle's centre; null for the circle alone.</param>
     /// <param name="circle">The circle; null or <paramref name="alpha"/> 0 for none.</param>
     public static CursorImage Compose(CursorImage? cursor, CircleSettings? circle, double seconds, float alpha)

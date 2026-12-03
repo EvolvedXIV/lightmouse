@@ -23,6 +23,50 @@ public static class CircleGeometry
     private const int CometSegments = 40;
     private const int PrismSegments = 48;
 
+    /// <summary>Animation time (seconds × speed) for one turn: the shapes turn 0.6 times a second at speed 1.</summary>
+    private const double TurnTime = 5.0 / 3.0;
+
+    /// <summary>Animation time for the hue to go round once with colour cycling (60° a second at speed 1).</summary>
+    public const double HueCycle = 6.0;
+
+    /// <summary>
+    /// Animation time (seconds × speed) after which the circle looks exactly the same again, so one loop of frames can be
+    /// drawn once and shown over and over; 0 if it never changes. With colour cycling, a whole number of the shapes'
+    /// loops close to <see cref="HueCycle"/>, and the hue goes round once per loop.
+    /// </summary>
+    public static double LoopLength(CircleSettings s)
+    {
+        var shapes = ShapeLoop(s.Style, Math.Max(1, s.Count));
+        if (!s.ColorCycle || s.Style == CircleStyle.Prism) { // Prism has its own hues: cycling doesn't change it
+            return shapes;
+        }
+
+        return shapes <= 0 ? HueCycle : shapes * Math.Max(1.0, Math.Round(HueCycle / shapes));
+    }
+
+    // Each style repeats once it has turned onto itself: the dashes, dots and ripples are alike, so a fraction of a turn.
+    private static double ShapeLoop(CircleStyle style, int count) => style switch
+    {
+        CircleStyle.Ring => 0,
+        CircleStyle.Pulse => 1.25,
+        CircleStyle.Dashes or CircleStyle.Orbit => TurnTime / count,
+        CircleStyle.Ripple => 1.0 / (0.7 * count),
+        CircleStyle.Prism => 2 * TurnTime,
+        _ => TurnTime,
+    };
+
+    /// <summary>Where in its loop the animation is at a time: 0 up to <see cref="LoopLength"/>, precise however long the game runs.</summary>
+    public static double LoopTime(CircleSettings s, double seconds)
+    {
+        var loop = LoopLength(s);
+        if (loop <= 0) {
+            return 0;
+        }
+
+        var t = seconds * s.Speed % loop;
+        return t < 0 ? t + loop : t;
+    }
+
     public static void Build(CircleSettings s, double seconds, List<CircleArc> arcs, List<CircleDot> dots)
     {
         arcs.Clear();
@@ -30,7 +74,7 @@ public static class CircleGeometry
 
         var r = s.Radius;
         var w = s.Thickness;
-        var t = (float)(seconds * s.Speed % 3600.0); // stays precise however long the game runs
+        var t = (float)LoopTime(s, seconds);
         var rot = t * MathF.PI * 1.2f;               // 0.6 turns per second at speed 1
 
         switch (s.Style) {
@@ -89,7 +133,7 @@ public static class CircleGeometry
                 foreach (var offset in new[] { 0f, MathF.PI }) {
                     var a0 = rot + offset;
                     arcs.Add(new CircleArc(r, a0, a0 + MathF.Tau * 0.3f, w, 1f));
-                    var b0 = -rot * 1.4f + offset;
+                    var b0 = -rot * 1.5f + offset; // 1.5: back in place after the outer arcs' turn
                     arcs.Add(new CircleArc(inner, b0, b0 + MathF.Tau * 0.17f, MathF.Max(1f, w * 0.6f), 0.8f));
                 }
 
@@ -110,7 +154,7 @@ public static class CircleGeometry
 
     /// <summary>The ring's colour at a moment: its own, or turning through the hues when colour cycling is on.</summary>
     public static Vector4 BaseColor(CircleSettings s, double seconds) =>
-        s.ColorCycle ? ColorMath.HueShift(s.Color, (float)(seconds * s.Speed * 60.0 % 360.0)) : s.Color;
+        s.ColorCycle ? ColorMath.HueShift(s.Color, (float)(360.0 * LoopTime(s, seconds) / LoopLength(s))) : s.Color;
 
     /// <summary>Line segments to use for an arc, so that each is about 2.5 pixels long.</summary>
     public static int Segments(CircleArc arc) =>

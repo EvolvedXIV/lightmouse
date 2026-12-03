@@ -164,7 +164,11 @@ public class CursorComposerTests
             }
 
             var ms = watch.Elapsed.TotalMilliseconds / frames;
-            output.WriteLine($"{style}: {ms:0.00} ms per frame");
+            var loop = FrameLoop.For(s, 180);
+            s.ColorCycle = true;
+            var cycling = FrameLoop.For(s, 180);
+            output.WriteLine($"{style}: {ms:0.00} ms per frame; a loop is {loop.Count} frames ({loop.Count * ms:0} ms once), " +
+                             $"{cycling.Count} with colour cycling ({cycling.Count * ms:0} ms once)");
             Assert.True(ms < 15, $"{style} takes {ms:0.0} ms per frame");
         }
     }

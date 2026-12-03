@@ -195,6 +195,10 @@ public sealed class CircleSettings
         Rules.Sanitize();
     }
 
+    /// <summary>Everything that changes how the circle looks, to tell when frames drawn earlier are still right.</summary>
+    public CircleLook Look => new(Style, Radius, Thickness, Speed, Count, Color, ColorCycle, OutlineColor, OutlineWidth,
+                                  FillColor, Glow);
+
     public void CopyLookFrom(CircleSettings other)
     {
         Style = other.Style;
@@ -210,6 +214,11 @@ public sealed class CircleSettings
         Glow = other.Glow;
     }
 }
+
+/// <summary>See <see cref="CircleSettings.Look"/>.</summary>
+public readonly record struct CircleLook(
+    CircleStyle Style, float Radius, float Thickness, float Speed, int Count, Vector4 Color, bool ColorCycle,
+    Vector4 OutlineColor, float OutlineWidth, Vector4 FillColor, float Glow);
 
 /// <summary>What the game is doing, as far as the visibility rules care.</summary>
 public readonly record struct GameSituation(

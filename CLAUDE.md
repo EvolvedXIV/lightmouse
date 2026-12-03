@@ -25,10 +25,14 @@ How it works:
   (NullReferenceException) in the framework update, which kept 0.1.0 and 0.1.1 from changing the cursor at all.
   `CursorReplacer.Update` and `Plugin.OnFrameworkUpdate` now run each part in its own try/catch.
 - **Circle in the cursor**: an overlay drawn with ImGui trails a fast pointer (seen in game), so by default
-  (`CircleSettings.PartOfCursor`) the circle is drawn into the hardware cursor. A worker thread in `CursorReplacer`
-  composes (`CursorComposer`, `CircleRaster`, tested) whatever cursor the game asked for (or our arrow) with the circle
-  around its hotspot about 30 times a second; the framework thread `SetCursor`s each frame and the detour returns it.
-  Frames are at most 256 px. While the camera turns (cursor hidden) and over plugin windows the overlay draws it.
+  (`CircleSettings.PartOfCursor`) the circle is drawn into the hardware cursor (seen working in game). Every style
+  repeats exactly after `CircleGeometry.LoopLength` (tested pixel for pixel; keep it so when changing a style), so a
+  worker thread in `CursorReplacer` composes (`CursorComposer`, `CircleRaster`, tested) each frame of one loop once:
+  whatever cursor the game asked for (or our arrow) with the circle around its hotspot. `FrameLoop` (tested) says which
+  frame shows when, about 30 a second. The framework thread `SetCursor`s the frame for the clock and the detour returns
+  it. Loops are kept for up to 3 of the game's cursors, and dropped when the look changes. Fades are drawn live.
+  Redrawing every frame (0.1.2.0, 0.1.3.0) cost 2-9% of a core, which the user found too much. Frames are at most
+  256 px. While the camera turns (cursor hidden) and over plugin windows the overlay draws the circle.
 - **Mouse state** (`Input/`): `GameReader` reads `UIInputData`, `Cursor`, `AtkStage.AtkCursor` and the conditions
   each framework update into a `GameSnapshot`; `RotationTracker` (tested) says the camera is turning when a button is
   held and the chosen rotation signal is on (default: the game hid its cursor), anchored where the button went down.

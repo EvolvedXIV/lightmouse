@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Numerics;
 using System.Threading;
 using Dalamud.Hooking;
@@ -29,9 +31,10 @@ public enum CursorStatus
 /// Changes the hardware cursor the game shows. The game sets its cursor with Windows' SetCursor (Dalamud hooks the same
 /// import; the hooks chain), so this hooks it too and passes another handle:
 /// <list type="bullet">
-/// <item>With the circle as part of the cursor: an image of the game's cursor (or Lightmouse's arrow) with the circle
-/// around its hotspot, redrawn about 30 times a second by a worker thread and stepped through with SetCursor, so the
-/// circle moves with the pointer exactly.</item>
+/// <item>With the circle as part of the cursor: images of the game's cursor (or Lightmouse's arrow) with the circle
+/// around its hotspot, stepped through with SetCursor about 30 times a second, so the circle moves with the pointer
+/// exactly. The animation repeats (<see cref="FrameLoop"/>), so a worker thread draws each frame of one loop once and
+/// they are kept for the next loops; only a fade in or out is drawn as it happens.</item>
 /// <item>Otherwise, for the game's arrow only: Lightmouse's arrow, drawn from the settings.</item>
 /// </list>
 /// Null (hidden cursor) always passes through. The game's arrow is Windows' own arrow with "Hardware Cursor: OS
@@ -44,6 +47,13 @@ internal sealed unsafe class CursorReplacer : IDisposable
 {
     private const int FrameMilliseconds = 33;
     private const int MaxCachedImages = 32;
+
+    // Loops kept: the arrow and a couple of the game's other cursors (hand, text...). Each is at most 180 frames
+    // (6 seconds at 30 a second) and about 16 MB; a longer or bigger loop gets fewer frames a second.
+    private const int MaxLoops = 3;
+    private const int MaxFramesPerLoop = 180;
+    private const int MinFramesPerLoop = 24;
+    private const long LoopBudgetBytes = 16L << 20;
 
     private delegate nint SetCursorDelegate(nint cursor);
 
@@ -62,13 +72,17 @@ internal sealed unsafe class CursorReplacer : IDisposable
 
     // The game's last request, and the circle frames.
     private nint lastRequested;
-    private volatile Frame? current;
-    private Frame? published;
-    private volatile FrameRequest? request;
+    private volatile Frame? current;          // shown in place of the game's cursor
+    private Frame? published;                 // a live frame from the worker, not picked up yet
+    private volatile FrameRequest? request;   // live frames wanted (while the circle fades in or out)
+    private volatile FrameLoopSet? fill;      // a loop whose missing frames the worker should draw
+    private readonly List<FrameLoopSet> loops = []; // framework thread only
+    private readonly ConcurrentQueue<DrawnFrame> drawn = new();
     private readonly Thread worker;
     private readonly AutoResetEvent wake = new(false);
     private volatile bool stopping;
     private bool loggedWorkerError;
+    private long framesDrawn;
 
     private double lastReplaced = double.NegativeInfinity;
     private readonly HashSet<string> reported = [];
@@ -86,7 +100,7 @@ internal sealed unsafe class CursorReplacer : IDisposable
             Service.Log.Error(e, "Could not hook SetCursor; the cursor can't be changed");
         }
 
-        worker = new Thread(WorkerLoop) { IsBackground = true, Name = "Lightmouse cursor frames" };
+        worker = new Thread(WorkerLoop) { IsBackground = true, Name = "Lightmouse cursor frames", Priority = ThreadPriority.BelowNormal };
         worker.Start();
     }
 
@@ -109,6 +123,12 @@ internal sealed unsafe class CursorReplacer : IDisposable
     public long Calls { get; private set; }
     public long Replaced { get; private set; }
     public long FramesShown { get; private set; }
+
+    /// <summary>Cursor frames drawn so far: stops going up once a loop is complete.</summary>
+    public long FramesDrawn => Interlocked.Read(ref framesDrawn);
+
+    /// <summary>The loops of frames kept, for the debug window.</summary>
+    public FrameCacheStats CacheStats { get; private set; } = new(0, 0, 0, 0);
 
     /// <summary>The game's arrow, measured for "same size as the game's arrow"; null until known.</summary>
     public CursorMeasure? GameArrowSize { get; private set; }
@@ -165,7 +185,7 @@ internal sealed unsafe class CursorReplacer : IDisposable
         LastError = error;
         Status = failed ? CursorStatus.BuildFailed
             : error is not null ? CursorStatus.Error
-            : !replacing && request is null ? CursorStatus.Off
+            : !replacing && current is null && request is null ? CursorStatus.Off
             : clock.Elapsed.TotalSeconds - lastReplaced < 5.0 ? CursorStatus.Active
             : CursorStatus.Waiting;
     }
@@ -207,11 +227,14 @@ internal sealed unsafe class CursorReplacer : IDisposable
     {
         replacing = false;
         request = null;
+        fill = null;
         stopping = true;
         wake.Set();
         hook?.Dispose();
         worker.Join(TimeSpan.FromSeconds(1));
-        DropFrames();
+        StopShowing();
+        ClearLoops();
+        CollectDrawn(); // anything the worker finished at the end belongs to a discarded loop: destroyed
         RestoreArrow();
         wake.Dispose();
     }
@@ -264,44 +287,87 @@ internal sealed unsafe class CursorReplacer : IDisposable
         return true;
     }
 
-    // The circle as part of the cursor: ask the worker for frames of whatever cursor the game wants, and show each.
+    // The circle as part of the cursor: show the frame of the loop for whatever cursor the game wants, drawing each frame
+    // once (on the worker thread); while fading, frames drawn as they are needed.
     private void UpdateFrames(CircleSettings circle, float alpha)
     {
+        CollectDrawn();
+        if (!circle.Enabled || !circle.PartOfCursor) {
+            StopShowing();
+            ClearLoops();
+            return;
+        }
+
         var requested = lastRequested;
-        if (!circle.PartOfCursor || alpha <= 0f || requested == 0) {
-            DropFrames();
+        if (alpha <= 0f || requested == 0) {
+            StopShowing(); // the loops drawn so far stay: the circle comes back
             return;
         }
 
-        var useOurArrow = replacing && ourImage is not null && IsGameArrow(requested);
-        request = new FrameRequest(requested, useOurArrow ? ourImage : null, circle.Clone(), alpha);
+        var arrow = replacing && ourImage is not null && IsGameArrow(requested) ? ourImage : null;
+        if (alpha < 1f) {
+            fill = null;
+            var wasIdle = request is null;
+            request = new FrameRequest(requested, arrow, circle.Clone(), alpha);
+            if (wasIdle) {
+                wake.Set();
+            }
 
-        var frame = Interlocked.Exchange(ref published, null);
-        if (frame is null) {
+            var live = Interlocked.Exchange(ref published, null);
+            if (live is not null) {
+                if (live.Base == requested) {
+                    Show(live.Handle, live.Base, owned: true);
+                }
+                else {
+                    HardwareCursor.Destroy(live.Handle); // made for a cursor the game no longer wants
+                }
+            }
+
             return;
         }
 
-        if (frame.Base != requested) {
-            HardwareCursor.Destroy(frame.Handle); // made for a cursor the game no longer wants
-            return;
+        request = null;
+        var loop = LoopFor(requested, arrow, circle);
+        var now = clock.Elapsed.TotalSeconds;
+        loop.LastUsed = now;
+        var index = loop.Frames.IndexAt(now);
+        loop.Wanted = index;
+        if (loop.Missing > 0 && fill != loop) {
+            fill = loop;
+            wake.Set();
         }
 
+        var handle = DrawnAtOrBefore(loop, index);
+        if (handle != 0) {
+            Show(handle, requested, owned: false);
+        }
+    }
+
+    // Puts a frame in place of the game's cursor. Checked every update, not only when the frame changes: a still circle is
+    // one frame, and Windows may be showing the game's cursor again.
+    private void Show(nint handle, nint @base, bool owned)
+    {
         var old = current;
-        current = frame;
+        var changed = old is null || old.Handle != handle;
+        if (changed) {
+            current = new Frame(handle, @base, owned);
+        }
+
         var shown = GetCursor();
-        if (shown != 0 && shown != osArrow && (shown == old?.Handle || shown == frame.Base || (shown == ours && ours != 0))) {
-            SetCursor(frame.Handle);
+        if (shown != handle && shown != 0 && shown != osArrow && (shown == old?.Handle || shown == @base || (shown == ours && ours != 0))) {
+            SetCursor(handle);
             FramesShown++;
         }
 
-        if (old is not null) {
+        if (changed && old is { Owned: true }) {
             HardwareCursor.Destroy(old.Handle);
         }
     }
 
-    private void DropFrames()
+    private void StopShowing()
     {
         request = null;
+        fill = null;
         var pending = Interlocked.Exchange(ref published, null);
         if (pending is not null) {
             HardwareCursor.Destroy(pending.Handle);
@@ -317,38 +383,156 @@ internal sealed unsafe class CursorReplacer : IDisposable
             SetCursor(replacing && ours != 0 && IsGameArrow(frame.Base) ? ours : frame.Base);
         }
 
-        HardwareCursor.Destroy(frame.Handle);
+        if (frame.Owned) {
+            HardwareCursor.Destroy(frame.Handle);
+        }
     }
+
+    // The loop for this cursor and look, started if new. Loops for an old look or an old arrow are thrown away.
+    private FrameLoopSet LoopFor(nint @base, CursorImage? arrow, CircleSettings circle)
+    {
+        var look = circle.Look;
+        foreach (var existing in loops) {
+            if (existing.Base == @base && ReferenceEquals(existing.OurArrow, arrow) && existing.Look == look) {
+                return existing;
+            }
+        }
+
+        for (var i = loops.Count - 1; i >= 0; i--) {
+            var old = loops[i];
+            if (old.Look != look || (old.OurArrow is not null && !ReferenceEquals(old.OurArrow, ourImage))) {
+                Discard(old);
+            }
+        }
+
+        while (loops.Count >= MaxLoops) {
+            Discard(loops.MinBy(l => l.LastUsed)!);
+        }
+
+        var size = CursorComposer.EstimatedSize(circle);
+        var maxFrames = (int)Math.Clamp(LoopBudgetBytes / (4L * size * size), MinFramesPerLoop, MaxFramesPerLoop);
+        var copy = circle.Clone();
+        var loop = new FrameLoopSet(@base, arrow, copy, FrameLoop.For(copy, maxFrames));
+        loops.Add(loop);
+        UpdateStats();
+        return loop;
+    }
+
+    private static nint DrawnAtOrBefore(FrameLoopSet loop, int index)
+    {
+        var count = loop.Handles.Length;
+        for (var k = 0; k < count; k++) {
+            var handle = loop.Handles[(index - k + count) % count];
+            if (handle != 0) {
+                return handle;
+            }
+        }
+
+        return 0;
+    }
+
+    private void Discard(FrameLoopSet loop)
+    {
+        loop.Discarded = true;
+        if (fill == loop) {
+            fill = null;
+        }
+
+        if (current is { Owned: false } frame && Array.IndexOf(loop.Handles, frame.Handle) >= 0) {
+            StopShowing();
+        }
+
+        foreach (var handle in loop.Handles) {
+            HardwareCursor.Destroy(handle);
+        }
+
+        Array.Clear(loop.Handles);
+        loops.Remove(loop);
+        UpdateStats();
+    }
+
+    private void ClearLoops()
+    {
+        while (loops.Count > 0) {
+            Discard(loops[^1]);
+        }
+    }
+
+    // Frames the worker finished: into their loop, or destroyed if the loop is gone.
+    private void CollectDrawn()
+    {
+        var any = false;
+        while (drawn.TryDequeue(out var d)) {
+            if (d.Loop.Discarded || d.Handle == 0 || d.Loop.Handles[d.Index] != 0) {
+                HardwareCursor.Destroy(d.Handle);
+                continue;
+            }
+
+            d.Loop.Handles[d.Index] = d.Handle;
+            d.Loop.Missing--;
+            d.Loop.Bytes += d.Bytes;
+            any = true;
+        }
+
+        if (any) {
+            UpdateStats();
+        }
+    }
+
+    private void UpdateStats() =>
+        CacheStats = new FrameCacheStats(loops.Count, loops.Sum(l => l.Handles.Length - l.Missing),
+                                         loops.Sum(l => l.Handles.Length), loops.Sum(l => l.Bytes));
 
     private void WorkerLoop()
     {
         var images = new Dictionary<nint, CursorImage?>();
+        CursorImage? ImageOf(nint @base, CursorImage? arrow)
+        {
+            if (arrow is not null) {
+                return arrow;
+            }
+
+            if (!images.TryGetValue(@base, out var image)) {
+                if (images.Count >= MaxCachedImages) {
+                    images.Clear();
+                }
+
+                image = images[@base] = HardwareCursor.ReadImage(@base);
+            }
+
+            return image;
+        }
+
         while (!stopping) {
-            wake.WaitOne(request is null ? 250 : FrameMilliseconds);
-            var job = request;
-            if (stopping || job is null) {
+            var live = request;
+            var loop = fill;
+            var index = live is null && loop is { Discarded: false } ? loop.TakeNext() : -1;
+            if (live is null && index < 0) {
+                wake.WaitOne(250);
                 continue;
             }
 
             try {
-                var cursor = job.OurArrow;
-                if (cursor is null && !images.TryGetValue(job.Base, out cursor)) {
-                    if (images.Count >= MaxCachedImages) {
-                        images.Clear();
+                if (live is not null) {
+                    var image = CursorComposer.Compose(ImageOf(live.Base, live.OurArrow), live.Circle,
+                                                       clock.Elapsed.TotalSeconds, live.Alpha);
+                    var handle = HardwareCursor.Create(image);
+                    Interlocked.Increment(ref framesDrawn);
+                    if (handle != 0) {
+                        var unshown = Interlocked.Exchange(ref published, new Frame(handle, live.Base, Owned: true));
+                        if (unshown is not null) {
+                            HardwareCursor.Destroy(unshown.Handle); // never picked up, so never shown
+                        }
                     }
 
-                    cursor = images[job.Base] = HardwareCursor.ReadImage(job.Base);
+                    wake.WaitOne(FrameMilliseconds);
                 }
-
-                var image = CursorComposer.Compose(cursor, job.Circle, clock.Elapsed.TotalSeconds, job.Alpha);
-                var handle = HardwareCursor.Create(image);
-                if (handle == 0) {
-                    continue;
-                }
-
-                var unshown = Interlocked.Exchange(ref published, new Frame(handle, job.Base));
-                if (unshown is not null) {
-                    HardwareCursor.Destroy(unshown.Handle); // never picked up, so never shown
+                else {
+                    var image = CursorComposer.Compose(ImageOf(loop!.Base, loop.OurArrow), loop.Circle,
+                                                       loop.Frames.TimeOf(index), 1f);
+                    var handle = HardwareCursor.Create(image);
+                    Interlocked.Increment(ref framesDrawn);
+                    drawn.Enqueue(new DrawnFrame(loop, index, handle, 4L * image.Width * image.Height));
                 }
             }
             catch (Exception e) {
@@ -356,6 +540,8 @@ internal sealed unsafe class CursorReplacer : IDisposable
                     loggedWorkerError = true;
                     Service.Log.Error(e, "Drawing a cursor frame failed");
                 }
+
+                wake.WaitOne(250);
             }
         }
 
@@ -426,7 +612,66 @@ internal sealed unsafe class CursorReplacer : IDisposable
         builtFor = default;
     }
 
-    private sealed record Frame(nint Handle, nint Base);
+    /// <summary>A cursor shown in place of <paramref name="Base"/>; owned frames (drawn live) are destroyed once replaced.</summary>
+    private sealed record Frame(nint Handle, nint Base, bool Owned);
+
+    private readonly record struct DrawnFrame(FrameLoopSet Loop, int Index, nint Handle, long Bytes);
+
+    /// <summary>The frames of one loop for one of the game's cursors and one look of the circle.</summary>
+    private sealed class FrameLoopSet
+    {
+        private readonly bool[] taken; // worker thread only
+        private int takenCount;        // worker thread only
+
+        public FrameLoopSet(nint @base, CursorImage? ourArrow, CircleSettings circle, FrameLoop frames)
+        {
+            Base = @base;
+            OurArrow = ourArrow;
+            Circle = circle;
+            Look = circle.Look;
+            Frames = frames;
+            Handles = new nint[frames.Count];
+            taken = new bool[frames.Count];
+            Missing = frames.Count;
+        }
+
+        public nint Base { get; }
+        public CursorImage? OurArrow { get; }
+        public CircleSettings Circle { get; }
+        public CircleLook Look { get; }
+        public FrameLoop Frames { get; }
+
+        // Framework thread only.
+        public nint[] Handles { get; }
+        public int Missing { get; set; }
+        public long Bytes { get; set; }
+        public double LastUsed { get; set; }
+
+        // Both threads.
+        public volatile bool Discarded;
+        public volatile int Wanted;
+
+        /// <summary>Worker thread: the next frame to draw, from the one showing now on; -1 once all are taken.</summary>
+        public int TakeNext()
+        {
+            var count = taken.Length;
+            if (takenCount >= count) {
+                return -1;
+            }
+
+            var start = Math.Clamp(Wanted, 0, count - 1);
+            for (var k = 0; k < count; k++) {
+                var i = (start + k) % count;
+                if (!taken[i]) {
+                    taken[i] = true;
+                    takenCount++;
+                    return i;
+                }
+            }
+
+            return -1;
+        }
+    }
 
     private sealed record FrameRequest(nint Base, CursorImage? OurArrow, CircleSettings Circle, float Alpha);
 

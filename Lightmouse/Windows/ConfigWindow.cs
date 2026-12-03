@@ -289,7 +289,8 @@ internal sealed class ConfigWindow : Window, IDisposable
             changed |= ImGui.Checkbox("Part of the mouse cursor (no lag)", ref s.PartOfCursor);
             Widgets.HelpMarker("Draws the circle into the hardware cursor, so it stays exactly on the pointer however fast the mouse " +
                                "moves. Off: drawn over the game like a window, which trails a fast pointer a little. While the camera " +
-                               "turns and over plugin windows it is drawn the second way.");
+                               "turns and over plugin windows it is drawn the second way. Each frame of the animation is drawn " +
+                               "once and then reused.");
             if (s.PartOfCursor && s.Extent * 2f > Cursor.CursorComposer.MaxSize) {
                 ImGui.TextColored(ImGuiColors.DalamudYellow, $"Too big for a cursor ({Cursor.CursorComposer.MaxSize} px): the edges are cut off.");
             }
