@@ -82,6 +82,18 @@ public class RulesTests
     }
 
     [Fact]
+    public void TurningTheCameraNeverCountsAsStill()
+    {
+        // The dot shows, the circle stays with it: the idle timer must not hide it.
+        var rules = new VisibilityRules { Rotation = RotationFilter.Either, OnlyAfterMoving = true, SecondsAfterMoving = 2f };
+        Assert.True(rules.Allows(Situation(rotating: true, still: 60)));
+        Assert.False(rules.Allows(Situation(rotating: false, still: 60)));
+
+        rules.Rotation = RotationFilter.NotWhileRotating;
+        Assert.False(rules.Allows(Situation(rotating: true, still: 0)));
+    }
+
+    [Fact]
     public void SanitizeClampsAndRepairs()
     {
         var c = new CircleSettings
@@ -144,6 +156,17 @@ public class TrackerTests
         t.Update(false, false, new Vector2(5, 5));
         t.Update(true, true, new Vector2(9, 9));
         Assert.Equal(new Vector2(9, 9), t.Anchor);
+    }
+
+    [Fact]
+    public void TouchCountsAsAMove()
+    {
+        var m = new MovementTracker();
+        m.Update(new Vector2(0, 0), 0);
+        m.Touch(new Vector2(0, 0), 10);
+        Assert.Equal(1, m.SecondsSinceMoved(11), 6);
+        m.Update(new Vector2(0.5f, 0), 12); // after the camera stops: jitter still doesn't count
+        Assert.Equal(3, m.SecondsSinceMoved(13), 6);
     }
 
     [Fact]

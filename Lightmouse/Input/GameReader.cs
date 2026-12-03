@@ -79,7 +79,12 @@ internal sealed unsafe class GameReader
 
         rotation.Update(buttonHeld, rotationSignal, position);
         var now = clock.Elapsed.TotalSeconds;
-        if (!rotation.Rotating) {
+        if (rotation.Rotating) {
+            // The pointer stays put while the camera turns, but the mouse is moving: so the idle timer starts again
+            // when the button is let go.
+            movement.Touch(position, now);
+        }
+        else {
             movement.Update(position, now);
         }
 
