@@ -11,18 +11,15 @@ public sealed class PluginConfiguration : IPluginConfiguration
     public CursorSettings Cursor = new();
     public DotSettings Dot = new();
     public CircleSettings Circle = new();
-    public DebugSettings Debug = new();
 
     public void Sanitize()
     {
         Cursor ??= new CursorSettings();
         Dot ??= new DotSettings();
         Circle ??= new CircleSettings();
-        Debug ??= new DebugSettings();
         Cursor.Sanitize();
         Dot.Sanitize();
         Circle.Sanitize();
-        Debug.Sanitize();
     }
 
     public static PluginConfiguration Load()

@@ -58,10 +58,13 @@ How it works:
   the cursor's kept frames (`CursorReplacer.Sprite`) as textures, so it looks the same and costs one image a frame.
   With colour cycling each frame is two textures, `RecolorableFrame.Layers` (tested: exact): the other colours, then
   white tinted with the moment's colour. It asks the worker for any frame not kept yet (`WantCircleAt`) and draws
-  `OverlayRenderer`'s shapes meanwhile, and always for a circle too big for a cursor. `CircleVisibility` (tested) fades it by `VisibilityRules` (in
-  `Configuration/Settings.cs`, tested): situations combine with OR, the camera and movement filters with AND.
-- `/lightmouse debug` (`Windows/DebugWindow.cs`) shows everything the game reports about the mouse, the handles the
-  game passed to `SetCursor` (with "Use as arrow" to pick one for the session), the cursor slots, and lets the rotation
-  signal be overridden; "Copy to clipboard" for bug reports.
+  `OverlayRenderer`'s shapes meanwhile, and always for a circle too big for a cursor. `CircleVisibility` (tested)
+  fades it by `VisibilityRules` (in `Configuration/Settings.cs`, tested): situations combine with OR, the camera and
+  movement filters with AND.
+- `/lightmouse debug` (`Windows/DebugWindow.cs`), **testing builds only** (`#if TESTING`; the user wanted releases
+  end-user focused, from 1.0.0.0): everything the game reports about the mouse, the handles the game passed to
+  `SetCursor` (with "Use as arrow" to pick one for the session), the cursor slots, where the circle is drawn and why,
+  and overrides for the session (rotation signal, overlay only; nothing saved). "Copy to clipboard" for bug reports.
+  In releases `/lightmouse` with any argument opens the settings.
 
 Saved settings store enums by number: new `CircleStyle`, `ArrowShape` etc. values go at the end.

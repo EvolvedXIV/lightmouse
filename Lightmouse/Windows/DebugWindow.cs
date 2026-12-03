@@ -1,3 +1,5 @@
+#if TESTING
+// Testing builds only (dotnet build -p:TestingBuild=true): releases leave the debug window and command out.
 using System;
 using System.Linq;
 using System.Numerics;
@@ -52,10 +54,9 @@ internal sealed class DebugWindow : Window
         ImGui.SameLine();
         ImGui.TextDisabled("Paste it to whoever is fixing Lightmouse.");
 
-        var debug = plugin.Configuration.Debug;
-        if (Widgets.EnumCombo("Rotation signal", ref debug.RotationSignal, Signals)) {
-            plugin.Configuration.Sanitize();
-            plugin.Configuration.Save();
+        var signal = plugin.RotationSignal;
+        if (Widgets.EnumCombo("Rotation signal (until the game restarts)", ref signal, Signals)) {
+            plugin.RotationSignal = signal;
         }
 
         var overlayOnly = plugin.Cursor.OverlayOnly;
@@ -197,3 +198,4 @@ internal sealed class DebugWindow : Window
 
     private static string Fmt(Vector2 v) => $"({v.X:0},{v.Y:0})";
 }
+#endif

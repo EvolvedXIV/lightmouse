@@ -287,17 +287,3 @@ public sealed class VisibilityRules
         SecondsAfterMoving = CursorSettings.Clamp(SecondsAfterMoving, MinSecondsAfterMoving, MaxSecondsAfterMoving, 2f);
     }
 }
-
-/// <summary>Testing aids, set from the debug window.</summary>
-[Serializable]
-public sealed class DebugSettings
-{
-    public RotationSignal RotationSignal = RotationSignal.Auto;
-
-    public void Sanitize()
-    {
-        if (!Enum.IsDefined(RotationSignal)) {
-            RotationSignal = RotationSignal.Auto;
-        }
-    }
-}
