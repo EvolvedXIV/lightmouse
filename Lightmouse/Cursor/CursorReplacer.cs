@@ -20,6 +20,9 @@ public enum CursorStatus
     /// <summary>Ready, but the game hasn't asked for a cursor Lightmouse changes since.</summary>
     Waiting,
     Active,
+
+    /// <summary>Something threw; <see cref="CursorReplacer.LastError"/> says what.</summary>
+    Error,
 }
 
 /// <summary>
@@ -32,8 +35,9 @@ public enum CursorStatus
 /// <item>Otherwise, for the game's arrow only: Lightmouse's arrow, drawn from the settings.</item>
 /// </list>
 /// Null (hidden cursor) always passes through. The game's arrow is Windows' own arrow with "Hardware Cursor: OS
-/// Standard", or its own handle: the arrow slot of its cursor list, or the handle <see cref="ArrowLearner"/> sees used
-/// with the arrow cursor type. Call <see cref="Update"/> from the framework thread (the game window's thread:
+/// Standard", or its own handle: the one <see cref="ArrowLearner"/> sees used with the arrow cursor type (or one picked
+/// in the debug window). The game's cursor list (<c>Cursor.CursorHandles</c>/<c>CursorNames</c>) is not used: its names
+/// are not valid pointers in game. Call <see cref="Update"/> from the framework thread (the game window's thread:
 /// SetCursor works per thread).
 /// </summary>
 internal sealed unsafe class CursorReplacer : IDisposable
@@ -54,7 +58,6 @@ internal sealed unsafe class CursorReplacer : IDisposable
     private nint ours;
     private CursorImage? ourImage;
     private CursorKey builtFor;
-    private nint slotArrow;
     private nint measuredHandle;
 
     // The game's last request, and the circle frames.
@@ -68,6 +71,7 @@ internal sealed unsafe class CursorReplacer : IDisposable
     private bool loggedWorkerError;
 
     private double lastReplaced = double.NegativeInfinity;
+    private readonly HashSet<string> reported = [];
 
     public CursorReplacer(Stopwatch clock)
     {
@@ -95,13 +99,12 @@ internal sealed unsafe class CursorReplacer : IDisposable
 
     public nint OurHandle => ours;
     public nint OsArrow => osArrow;
-    public nint SlotArrow => slotArrow;
     public nint LearnedArrow => learner.Arrow;
     public nint LastRequested => lastRequested;
     public nint FrameHandle => current?.Handle ?? 0;
 
     /// <summary>The game's own arrow handle, if known (besides Windows' arrow).</summary>
-    public nint GameArrow => ManualArrow != 0 ? ManualArrow : learner.Arrow != 0 ? learner.Arrow : slotArrow;
+    public nint GameArrow => ManualArrow != 0 ? ManualArrow : learner.Arrow;
 
     public long Calls { get; private set; }
     public long Replaced { get; private set; }
@@ -131,42 +134,70 @@ internal sealed unsafe class CursorReplacer : IDisposable
         }
     }
 
+    /// <summary>The last error from <see cref="Update"/>, shown in the settings; null when fine.</summary>
+    public string? LastError { get; private set; }
+
     /// <param name="circleAlpha">How much of the circle to draw into the cursor: 0 for none.</param>
     public void Update(CursorSettings settings, CircleSettings circle, float circleAlpha)
     {
-        slotArrow = ReadSlotArrow();
         if (hook is null) {
             Status = CursorStatus.HookFailed;
             return;
         }
 
-        var failed = !UpdateArrow(settings);
-        UpdateFrames(circle, circleAlpha);
+        // Each part on its own: a failure in one must not silently stop the other (it did in 0.1.0 and 0.1.1).
+        string? error = null;
+        var failed = false;
+        try {
+            failed = !UpdateArrow(settings);
+        }
+        catch (Exception e) {
+            error = Report("arrow", e);
+        }
 
+        try {
+            UpdateFrames(circle, circleAlpha);
+        }
+        catch (Exception e) {
+            error ??= Report("circle frames", e);
+        }
+
+        LastError = error;
         Status = failed ? CursorStatus.BuildFailed
+            : error is not null ? CursorStatus.Error
             : !replacing && request is null ? CursorStatus.Off
             : clock.Elapsed.TotalSeconds - lastReplaced < 5.0 ? CursorStatus.Active
             : CursorStatus.Waiting;
+    }
+
+    private string Report(string what, Exception e)
+    {
+        var message = $"{what}: {e.GetType().Name}: {e.Message}";
+        if (reported.Add(message)) {
+            Service.Log.Error(e, $"Lightmouse cursor {what} failed");
+        }
+
+        return message;
     }
 
     /// <summary>The arrow height that matches the game's arrow, whose visible box includes its own outline.</summary>
     public static float MatchedSize(CursorMeasure arrow, CursorSettings settings) =>
         Math.Clamp(arrow.VisibleHeight - 2f * settings.OutlineWidth - 1f, CursorSettings.MinSize, CursorSettings.MaxSize);
 
-    /// <summary>Slots of the game's cursor list, for the debug window.</summary>
-    public static List<(int Index, string Name, nint Handle)> ReadSlots()
+    /// <summary>
+    /// The raw values in the game's cursor list, for the debug window. Only the numbers: the names next to them are not
+    /// valid string pointers (reading them threw in game), so this layout is not to be trusted.
+    /// </summary>
+    public static List<ulong> ReadSlots()
     {
-        var result = new List<(int, string, nint)>();
+        var result = new List<ulong>();
         var cursor = GameCursor.Instance();
         if (cursor == null) {
             return result;
         }
 
-        var handles = cursor->CursorHandles;
-        var names = cursor->CursorNames;
-        for (var i = 0; i < handles.Length; i++) {
-            var name = i < names.Length && names[i].HasValue ? names[i].ToString() : string.Empty;
-            result.Add((i, name, (nint)handles[i]));
+        foreach (var handle in cursor->CursorHandles) {
+            result.Add(handle);
         }
 
         return result;
@@ -335,7 +366,7 @@ internal sealed unsafe class CursorReplacer : IDisposable
     }
 
     private bool IsGameArrow(nint handle) =>
-        handle != 0 && handle != ours && (handle == osArrow || handle == GameArrow || handle == slotArrow);
+        handle != 0 && handle != ours && (handle == osArrow || handle == GameArrow);
 
     private bool IsOurs(nint handle) => handle != 0 && (handle == ours || handle == current?.Handle);
 
@@ -376,25 +407,6 @@ internal sealed unsafe class CursorReplacer : IDisposable
     {
         var stage = AtkStage.Instance();
         return stage != null && stage->AtkCursor.Type == AtkCursor.CursorType.Arrow;
-    }
-
-    // The handle in the game's cursor list for the arrow: the slot named "arrow", else slot 0 (AtkCursor's Arrow).
-    private static nint ReadSlotArrow()
-    {
-        var cursor = GameCursor.Instance();
-        if (cursor == null) {
-            return 0;
-        }
-
-        var handles = cursor->CursorHandles;
-        var names = cursor->CursorNames;
-        for (var i = 0; i < handles.Length && i < names.Length; i++) {
-            if (names[i].HasValue && names[i].ToString().Contains("arrow", StringComparison.OrdinalIgnoreCase)) {
-                return (nint)handles[i];
-            }
-        }
-
-        return handles.Length > 0 ? (nint)handles[0] : 0;
     }
 
     private void RestoreArrow()

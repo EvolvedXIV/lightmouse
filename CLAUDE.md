@@ -19,10 +19,11 @@ How it works:
 - **Cursor** (`Cursor/`): `CursorRaster` (tested) draws the arrow from `ArrowShapes` into a BGRA image (signed
   distance, straight alpha); `HardwareCursor` turns it into a Windows cursor (`CreateIconIndirect`). `CursorReplacer`
   hooks the game's `SetCursor` import (Dalamud hooks the same entry; they chain) and passes our handle instead of the
-  game's arrow: Windows' `IDC_ARROW` ("Hardware Cursor: OS Standard"), the arrow slot of the game's cursor list, or the
-  handle `ArrowLearner` (tested) sees used while `AtkCursor.Type` is Arrow. Null (hidden) and other cursors pass
-  through. 0.1.0.0 wrote our handle into `Cursor.CursorHandles` instead: that did nothing in game, in either mode.
-  Not with the game's software cursor.
+  game's arrow: Windows' `IDC_ARROW` ("Hardware Cursor: OS Standard") or the handle `ArrowLearner` (tested) sees used
+  while `AtkCursor.Type` is Arrow. Null (hidden) and other cursors pass through. Not with the game's software cursor.
+  Never read `Cursor.CursorNames`: in game its entries are not valid pointers, and `CStringPointer.ToString()` threw
+  (NullReferenceException) in the framework update, which kept 0.1.0 and 0.1.1 from changing the cursor at all.
+  `CursorReplacer.Update` and `Plugin.OnFrameworkUpdate` now run each part in its own try/catch.
 - **Circle in the cursor**: an overlay drawn with ImGui trails a fast pointer (seen in game), so by default
   (`CircleSettings.PartOfCursor`) the circle is drawn into the hardware cursor. A worker thread in `CursorReplacer`
   composes (`CursorComposer`, `CircleRaster`, tested) whatever cursor the game asked for (or our arrow) with the circle

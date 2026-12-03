@@ -162,6 +162,7 @@ internal sealed class ConfigWindow : Window, IDisposable
             CursorStatus.Off => (ImGuiColors.DalamudGrey, "Off: the game's own cursor shows."),
             CursorStatus.HookFailed => (ImGuiColors.DalamudRed, $"Could not watch the game's cursor ({cursor.HookError}); see /xllog."),
             CursorStatus.BuildFailed => (ImGuiColors.DalamudRed, "Windows refused to create the cursor; see /xllog."),
+            CursorStatus.Error => (ImGuiColors.DalamudRed, $"Error ({cursor.LastError}); see /xllog and /lightmouse debug."),
             _ => (ImGuiColors.DalamudGrey, "Ready. Move the mouse over the game: the arrow changes once the game shows it."),
         };
 
