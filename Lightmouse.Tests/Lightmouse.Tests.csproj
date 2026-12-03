@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <!--
+      Tests for the parts of the plugin that do not touch the game. The sources are compiled in directly, so
+      neither Dalamud nor Windows is needed to run them.
+    -->
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <Nullable>enable</Nullable>
+        <LangVersion>14.0</LangVersion>
+        <IsPackable>false</IsPackable>
+        <Platforms>x64</Platforms>
+        <RootNamespace>Lightmouse.Tests</RootNamespace>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <Compile Include="../Lightmouse/Configuration/Settings.cs" Link="Plugin/Settings.cs" />
+        <Compile Include="../Lightmouse/Cursor/ArrowShapes.cs" Link="Plugin/ArrowShapes.cs" />
+        <Compile Include="../Lightmouse/Cursor/CursorRaster.cs" Link="Plugin/CursorRaster.cs" />
+        <Compile Include="../Lightmouse/Input/MouseTrackers.cs" Link="Plugin/MouseTrackers.cs" />
+        <Compile Include="../Lightmouse/Rendering/CircleGeometry.cs" Link="Plugin/CircleGeometry.cs" />
+        <Compile Include="../Lightmouse/Rendering/ColorMath.cs" Link="Plugin/ColorMath.cs" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+        <PackageReference Include="xunit" Version="2.9.2" />
+        <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+    </ItemGroup>
+</Project>

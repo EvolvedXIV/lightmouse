@@ -1,0 +1,18 @@
+<Project Sdk="Dalamud.NET.Sdk/15.0.0">
+    <PropertyGroup>
+        <Version>0.1.0.0</Version>
+        <Description>You shall not lose track of your mouse.</Description>
+        <PackageProjectUrl>https://github.com/EvolvedXIV/lightmouse</PackageProjectUrl>
+        <IsPackable>false</IsPackable>
+        <!-- Lets the Windows-targeted project build on Linux/macOS (CI, XIVLauncher.Core users). -->
+        <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    </PropertyGroup>
+
+    <!--
+      Testing builds (dotnet build -p:TestingBuild=true, done by the Release workflow's "testing" channel) define
+      TESTING. Stable builds leave testing-only code out entirely.
+    -->
+    <PropertyGroup Condition="'$(TestingBuild)' == 'true'">
+        <DefineConstants>$(DefineConstants);TESTING</DefineConstants>
+    </PropertyGroup>
+</Project>
