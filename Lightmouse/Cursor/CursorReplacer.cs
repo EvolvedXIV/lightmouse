@@ -145,6 +145,17 @@ internal sealed unsafe class CursorReplacer : IDisposable
     /// <summary>The last frame Windows was given, for the debug window.</summary>
     public nint LastGivenHandle => lastGiven?.Handle ?? 0;
 
+    /// <summary>Testing builds: what happened to the cursor in each of the last frames.</summary>
+    public CursorTrace Trace { get; } = new();
+
+    /// <summary>A cursor handle with what it is, for the debug window.</summary>
+    public string Label(nint handle) =>
+        handle == 0 ? "0"
+        : ShowsCircle(handle) ? $"{handle:X} (circle)"
+        : handle == ours ? $"{handle:X} (our arrow)"
+        : handle == osArrow ? $"{handle:X} (Windows arrow)"
+        : $"{handle:X}";
+
     /// <summary>Frames of the circle drawn so far (the costly part): each frame of a look's loop once, then no more.</summary>
     public long CirclesDrawn => Interlocked.Read(ref circlesDrawn);
 
@@ -188,18 +199,20 @@ internal sealed unsafe class CursorReplacer : IDisposable
     public bool ShowsCircle(nint shown) => shown != 0 && (current?.Handle == shown || lastGiven?.Handle == shown);
 
     /// <summary>
-    /// Whether the cursor shows the circle right now, so the overlay must not draw it too: the game window's cursor
-    /// (GetCursor, what the pointer shows over the game) or the one Windows shows (GetCursorInfo) is one of our frames.
-    /// Never false where the game window's cursor alone says true.
+    /// Whether the overlay should draw the circle around the pointer: a cursor shows and the circle isn't in it.
+    /// Both the game window's cursor (GetCursor) and the one Windows shows (GetCursorInfo) are asked. Not while the
+    /// cursor is hidden: the circle goes with the cursor. In 1.0.1.0, after an interrupted camera turn, the cursor was
+    /// seen hidden when the overlay drew in alternate frames; drawing the circle then showed it twice, the overlay's
+    /// copy trailing.
     /// </summary>
-    public bool ShowsCircleNow()
+    public bool CircleNeedsOverlay()
     {
         if (ShowsCircle(GetCursor())) {
-            return true;
+            return false;
         }
 
         var (shown, showing) = WindowsCursor();
-        return showing && ShowsCircle(shown);
+        return showing && shown != 0 && !ShowsCircle(shown);
     }
 
     /// <summary>The cursor Windows is showing, and whether it shows; this thread's cursor if Windows won't say.</summary>
@@ -361,6 +374,7 @@ internal sealed unsafe class CursorReplacer : IDisposable
         var shown = GetCursor();
         if (shown != 0 && shown != osArrow && (shown == previous || IsGameArrow(shown))) {
             SetCursor(ours);
+            Trace.Add($"arrow {ours:X}");
         }
 
         HardwareCursor.Destroy(previous);
@@ -406,10 +420,19 @@ internal sealed unsafe class CursorReplacer : IDisposable
             return;
         }
 
-        var requested = lastRequested;
-        if (alpha <= 0f || requested == 0) {
+        if (alpha <= 0f) {
             StopShowing(); // the loops made so far stay: the circle comes back
             LiveFrames = false;
+            return;
+        }
+
+        // The game hid its cursor. The frame showing stays ready, so the circle is in the cursor the moment the game
+        // shows it again (it may at once: after an interrupted camera turn the cursor was seen hidden in alternate
+        // frames); no new frames are made meanwhile.
+        var requested = lastRequested;
+        if (requested == 0) {
+            request = null;
+            fill = null;
             return;
         }
 
@@ -474,6 +497,10 @@ internal sealed unsafe class CursorReplacer : IDisposable
             SetCursor(handle);
             lastGiven = current;
             FramesShown++;
+            Trace.Add($"show {handle:X}");
+        }
+        else if (changed) {
+            Trace.Add($"frame {handle:X} waits ({Label(shown)} shows)");
         }
 
         if (changed && old is { Owned: true }) {
@@ -492,6 +519,10 @@ internal sealed unsafe class CursorReplacer : IDisposable
 
         PutBackGameCursor();
         var frame = current;
+        if (frame is not null) {
+            Trace.Add("stop");
+        }
+
         current = null;
         if (frame is { Owned: true }) {
             HardwareCursor.Destroy(frame.Handle);
@@ -508,7 +539,9 @@ internal sealed unsafe class CursorReplacer : IDisposable
         }
 
         var game = GameCursorOf(shown);
-        SetCursor(replacing && ours != 0 && IsGameArrow(game) ? ours : game);
+        var back = replacing && ours != 0 && IsGameArrow(game) ? ours : game;
+        SetCursor(back);
+        Trace.Add($"put back {Label(back)}");
     }
 
     // The loop for this cursor and look, started if new. Loops for an old look or an old arrow are thrown away.
@@ -763,6 +796,8 @@ internal sealed unsafe class CursorReplacer : IDisposable
         catch (Exception e) {
             Service.Log.Error(e, "SetCursor detour failed");
         }
+
+        Trace.Add(set == cursor ? $"game {Label(cursor)}" : $"game {Label(cursor)} as {Label(set)}");
 
         // The game gets its own cursor back, never one of ours to keep.
         return GameCursorOf(hook!.Original(set));
