@@ -164,7 +164,7 @@ internal sealed class DebugWindow : Window
         var own = NativeMethods.GetCursor();
         var (shown, showing) = CursorReplacer.WindowsCursor();
         sb.AppendLine($"  game asked for 0x{c.LastRequested:X}, game window's cursor 0x{own:X}{Kind(own)}, Windows shows 0x{shown:X}{Kind(shown)}{(showing ? string.Empty : " (hidden)")}");
-        sb.AppendLine($"  window class cursor 0x{NativeMethods.GetClassLongPtr(Service.PluginInterface.UiBuilder.WindowHandlePtr, NativeMethods.GclpHCursor):X}, our cursors {c.StandInCount}, handed back by the game {c.HandedBack}");
+        sb.AppendLine($"  window class cursor 0x{NativeMethods.GetClassLongPtr(Service.PluginInterface.UiBuilder.WindowHandlePtr, NativeMethods.GclpHCursor):X}, last frame given 0x{c.LastGivenHandle:X}, handed back by the game {c.HandedBack}");
         sb.AppendLine($"  circle frame 0x{c.FrameHandle:X}, frames shown {c.FramesShown}, circle alpha {plugin.Visibility.Alpha:0.00}");
         sb.AppendLine($"  circle now: {CircleNow()}");
         sb.AppendLine($"  circle frames drawn {c.CirclesDrawn} (for the cursor only: each frame of a look's loop once), kept {c.CircleFrames?.ToString() ?? "none"}");
