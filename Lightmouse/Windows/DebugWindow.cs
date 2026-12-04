@@ -138,22 +138,16 @@ internal sealed class DebugWindow : Window
             return "hidden by its rules";
         }
 
-        if (plugin.Reader.Current.Rotating) {
-            return "over the game where the turn began (the camera is turning)";
-        }
-
-        var (shown, showing) = CursorReplacer.WindowsCursor();
-        if (c.ShowsCircle(NativeMethods.GetCursor()) || (showing && c.ShowsCircle(shown))) {
+        var shown = NativeMethods.GetCursor();
+        if (c.ShowsCircle(shown)) {
             return "part of the cursor (kept frames, 30 a second)";
         }
 
-        if (!showing || shown == 0) {
-            return "nowhere: the cursor is hidden";
-        }
-
-        var why = !Cursor.CursorComposer.Fits(circle) ? "too big for a cursor"
+        var why = plugin.Reader.Current.Rotating ? "the camera is turning, so the game hides its cursor"
+            : !Cursor.CursorComposer.Fits(circle) ? "too big for a cursor"
             : c.OverlayOnly ? "that is chosen in this window"
             : shown == c.OsArrow ? "Windows shows its own arrow (over a plugin window?)"
+            : shown == 0 ? "no cursor is showing"
             : "no cursor frame is showing yet";
         var o = plugin.Overlay;
         return $"over the game, because {why}: game frames from kept frames {o.KeptDraws} ({o.TexturesMade} textures), " +
@@ -176,7 +170,7 @@ internal sealed class DebugWindow : Window
         var own = NativeMethods.GetCursor();
         var (shown, showing) = CursorReplacer.WindowsCursor();
         sb.AppendLine($"  game asked for 0x{c.LastRequested:X}, game window's cursor 0x{own:X}{Kind(own)}, Windows shows 0x{shown:X}{Kind(shown)}{(showing ? string.Empty : " (hidden)")}");
-        sb.AppendLine($"  window class cursor 0x{NativeMethods.GetClassLongPtr(Service.PluginInterface.UiBuilder.WindowHandlePtr, NativeMethods.GclpHCursor):X}, last frame given 0x{c.LastGivenHandle:X}, handed back by the game {c.HandedBack}");
+        sb.AppendLine($"  window class cursor 0x{NativeMethods.GetClassLongPtr(Service.PluginInterface.UiBuilder.WindowHandlePtr, NativeMethods.GclpHCursor):X}");
         sb.AppendLine($"  circle frame 0x{c.FrameHandle:X}, frames shown {c.FramesShown}, circle alpha {plugin.Visibility.Alpha:0.00}");
         sb.AppendLine($"  circle now: {CircleNow()}");
         sb.AppendLine($"  circle frames drawn {c.CirclesDrawn} (for the cursor only: each frame of a look's loop once), kept {c.CircleFrames?.ToString() ?? "none"}");
@@ -200,7 +194,7 @@ internal sealed class DebugWindow : Window
         sb.AppendLine($"  AtkCursor type {s.AtkType}, visible {s.AtkVisible}");
         sb.AppendLine();
         sb.AppendLine("Mouse");
-        sb.AppendLine($"  held {s.ButtonsHeld} (Windows: left or right {(s.WindowsButtonDown ? "down" : "up")}), drag buttons {s.DragButtons}, focused {s.GameWindowFocused}");
+        sb.AppendLine($"  held {s.ButtonsHeld}, drag buttons {s.DragButtons}, focused {s.GameWindowFocused}");
         sb.AppendLine($"  Windows {Fmt(s.Position)}, game {Fmt(s.GamePosition)}, ImGui {Fmt(ImGui.GetIO().MousePos)}, viewport at {Fmt(ImGui.GetMainViewport().Pos)}");
         sb.AppendLine($"  button held {s.ButtonHeld}, rotation signal {s.RotationSignal}, rotating {s.Rotating}, anchor {Fmt(s.Anchor)}");
         sb.AppendLine();

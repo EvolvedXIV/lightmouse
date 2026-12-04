@@ -21,16 +21,15 @@ How it works:
   hooks the game's `SetCursor` import (Dalamud hooks the same entry; they chain) and passes our handle instead of the
   game's arrow: Windows' `IDC_ARROW` ("Hardware Cursor: OS Standard") or the handle `ArrowLearner` (tested) sees used
   while `AtkCursor.Type` is Arrow. Null (hidden) and other cursors pass through. Not with the game's software cursor.
-  The game never gets one of our cursors to keep: the detour returns it its own cursor (SetCursor returns the one it
-  replaces), and one of ours handed back (the current frame, our arrow, or the last frame Windows was given, kept even
-  once destroyed) means the game's cursor it stood in for. Only one cursor shows at a time, so nothing older is kept.
-  **The doubled circle** (1.0.0.0 and 1.0.1.0, seen in game): after turning the camera and leaving the window or
-  alt-tabbing, the circle showed twice (in the cursor, plus the overlay trailing it) until a click. 1.0.1.0's debug
-  window showed that the game never handed one of our cursors back (so that theory was wrong). It also showed the
-  cursor hidden when the overlay drew, every other frame, and the overlay drew the circle in those frames. What hides
-  it is unknown (the game or Dalamud). 1.0.1.1 (not yet seen in game): the overlay never draws around a hidden cursor,
-  and while the game's cursor is hidden its frame stays ready, so the circle is back in the cursor at once. Testing
-  builds record each frame's cursor calls (`CursorTrace`) for the debug window, with a box to freeze them.
+  Cursor handles are compared by their low 32 bits (`CursorHandle`, tested): Windows keeps USER handles 32-bit and
+  hands the same cursor back sign-extended from `GetCursor`/`GetCursorInfo` (0xFFFFFFFFD3220198) but zero-extended from
+  `CreateIconIndirect` (0xD3220198). **The doubled circle** (1.0.0.0 to 1.0.1.1, seen in game): the circle showed twice,
+  in the cursor plus the overlay trailing it. Compared as they came, Lightmouse didn't know its own cursor frame
+  whenever bit 31 of its handle was set, so the overlay drew the circle too. The handles Windows hands out change, so
+  it came and went, and looked tied to alt-tab and clicks. 1.0.1.1's per-frame trace showed it; 1.0.1.2 compares the
+  low 32 bits (not yet seen in game). 1.0.1.0 and 1.0.1.1 had chased other theories (the game keeping one of our
+  cursors, a stuck mouse button, a hidden cursor); that code is gone. Testing builds record each frame's cursor calls
+  (`CursorTrace`, compiled out of releases) for the debug window, with a box to freeze them.
   Never read `Cursor.CursorNames`: in game its entries are not valid pointers, and `CStringPointer.ToString()` threw
   (NullReferenceException) in the framework update, which kept 0.1.0 and 0.1.1 from changing the cursor at all.
   `CursorReplacer.Update` and `Plugin.OnFrameworkUpdate` now run each part in its own try/catch.
@@ -62,13 +61,9 @@ How it works:
 - **Mouse state** (`Input/`): `GameReader` reads `UIInputData`, `Cursor`, `AtkStage.AtkCursor` and the conditions
   each framework update into a `GameSnapshot`; `RotationTracker` (tested) says the camera is turning when a button is
   held and the chosen rotation signal is on (default: the game hid its cursor), anchored where the button went down.
-  "Held" needs Windows to agree (`GetAsyncKeyState`, 1.0.1.0, not yet seen in game): in 1.0.0.0, after an alt-tab
-  while turning, the circle stayed where the turn began until a click. The game had missed the button's release in the
-  other window, so its flags still said held (inferred, not confirmed).
 - **Overlay** (`Rendering/`): `CircleGeometry` (tested) gives each style's arcs and dots at a time; `OverlayRenderer`
   strokes them (glow, outline, colour) with ImGui. `Overlay` draws the dot, and the circle when Windows isn't showing a
-  cursor frame with it (camera turning, plugin windows, too big), on the foreground draw list; never around a hidden
-  cursor. It draws the circle from
+  cursor frame with it (camera turning, plugin windows, too big), on the foreground draw list. It draws the circle from
   the cursor's kept frames (`CursorReplacer.Sprite`) as textures, so it looks the same and costs one image a frame.
   With colour cycling each frame is two textures, `RecolorableFrame.Layers` (tested: exact): the other colours, then
   white tinted with the moment's colour. It asks the worker for any frame not kept yet (`WantCircleAt`) and draws
