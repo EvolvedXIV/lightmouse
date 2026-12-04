@@ -43,11 +43,8 @@ public enum CursorStatus
 /// Null (hidden cursor) always passes through. The game's arrow is Windows' own arrow with "Hardware Cursor: OS
 /// Standard", or its own handle: the one <see cref="ArrowLearner"/> sees used with the arrow cursor type (or one picked
 /// in the debug window). The game's cursor list (<c>Cursor.CursorHandles</c>/<c>CursorNames</c>) is not used: its names
-/// are not valid pointers in game. The game never gets one of Lightmouse's cursors to keep: SetCursor returns it its own
-/// cursor that ours stood in for. One of ours handed back (the game may have read it with GetCursor before hiding its
-/// cursor to turn the camera) means that cursor too. Only one cursor shows at a time, so the only one to remember is the
-/// last frame Windows was given. Call <see cref="Update"/> from the framework thread (the game window's thread:
-/// SetCursor works per thread).
+/// are not valid pointers in game. Handles are compared by their low 32 bits (<see cref="CursorHandle"/>). Call
+/// <see cref="Update"/> from the framework thread (the game window's thread: SetCursor works per thread).
 /// </summary>
 internal sealed unsafe class CursorReplacer : IDisposable
 {
@@ -69,13 +66,12 @@ internal sealed unsafe class CursorReplacer : IDisposable
     private readonly Hook<SetCursorDelegate>? hook;
     private readonly ArrowLearner learner = new();
     private readonly object learnerLock = new();
-    private readonly nint osArrow = LoadCursor(0, IdcArrow);
+    private readonly nint osArrow = CursorHandle.Of(LoadCursor(0, IdcArrow));
     private readonly Stopwatch clock;
 
-    // Lightmouse's arrow without the circle, and the game's arrow it last stood in for.
+    // Lightmouse's arrow without the circle.
     private volatile bool replacing;
     private nint ours;
-    private nint oursStandsFor;
     private CursorImage? ourImage;
     private CursorKey builtFor;
     private nint measuredHandle;
@@ -83,7 +79,6 @@ internal sealed unsafe class CursorReplacer : IDisposable
     // The game's last request, and the circle frames.
     private nint lastRequested;
     private volatile Frame? current;          // shown in place of the game's cursor
-    private volatile Frame? lastGiven;        // the last frame Windows was given: the game may still hold it
     private Frame? published;                 // a live frame from the worker, not picked up yet
     private volatile FrameRequest? request;   // live frames wanted (while the circle fades in or out)
     private volatile FrameLoopSet? fill;      // a loop whose missing frames the worker should draw
@@ -139,23 +134,6 @@ internal sealed unsafe class CursorReplacer : IDisposable
     public long Replaced { get; private set; }
     public long FramesShown { get; private set; }
 
-    /// <summary>Calls in which the game handed one of Lightmouse's cursors back (taken as the game's cursor it stood for).</summary>
-    public long HandedBack { get; private set; }
-
-    /// <summary>The last frame Windows was given, for the debug window.</summary>
-    public nint LastGivenHandle => lastGiven?.Handle ?? 0;
-
-    /// <summary>Testing builds: what happened to the cursor in each of the last frames.</summary>
-    public CursorTrace Trace { get; } = new();
-
-    /// <summary>A cursor handle with what it is, for the debug window.</summary>
-    public string Label(nint handle) =>
-        handle == 0 ? "0"
-        : ShowsCircle(handle) ? $"{handle:X} (circle)"
-        : handle == ours ? $"{handle:X} (our arrow)"
-        : handle == osArrow ? $"{handle:X} (Windows arrow)"
-        : $"{handle:X}";
-
     /// <summary>Frames of the circle drawn so far (the costly part): each frame of a look's loop once, then no more.</summary>
     public long CirclesDrawn => Interlocked.Read(ref circlesDrawn);
 
@@ -195,27 +173,22 @@ internal sealed unsafe class CursorReplacer : IDisposable
     /// <summary>Arrow height used for Lightmouse's arrow, outline not included.</summary>
     public float BuiltSize => builtFor.Size;
 
-    /// <summary>Whether a cursor is one of Lightmouse's with the circle drawn in: the current frame or the last one given.</summary>
-    public bool ShowsCircle(nint shown) => shown != 0 && (current?.Handle == shown || lastGiven?.Handle == shown);
+    /// <summary>Whether Windows is showing the cursor with the circle drawn in.</summary>
+    public bool ShowsCircle(nint shown) =>
+        shown != 0 && current is { } frame && frame.Handle == CursorHandle.Of(shown);
 
-    /// <summary>
-    /// Whether the overlay should draw the circle around the pointer: a cursor shows and the circle isn't in it.
-    /// Both the game window's cursor (GetCursor) and the one Windows shows (GetCursorInfo) are asked. Not while the
-    /// cursor is hidden: the circle goes with the cursor. In 1.0.1.0, after an interrupted camera turn, the cursor was
-    /// seen hidden when the overlay drew in alternate frames; drawing the circle then showed it twice, the overlay's
-    /// copy trailing.
-    /// </summary>
-    public bool CircleNeedsOverlay()
-    {
-        if (ShowsCircle(GetCursor())) {
-            return false;
-        }
+    /// <summary>Testing builds: what happened to the cursor in each of the last frames.</summary>
+    public CursorTrace Trace { get; } = new();
 
-        var (shown, showing) = WindowsCursor();
-        return showing && shown != 0 && !ShowsCircle(shown);
-    }
+    /// <summary>A cursor handle with what it is, for the debug window.</summary>
+    public string Label(nint handle) =>
+        handle == 0 ? "0"
+        : ShowsCircle(handle) ? $"{handle:X} (circle)"
+        : handle == ours ? $"{handle:X} (our arrow)"
+        : handle == osArrow ? $"{handle:X} (Windows arrow)"
+        : $"{handle:X}";
 
-    /// <summary>The cursor Windows is showing, and whether it shows; this thread's cursor if Windows won't say.</summary>
+    /// <summary>The cursor Windows is showing, whichever window it belongs to, and whether it shows: debug window.</summary>
     public static (nint Handle, bool Showing) WindowsCursor()
     {
         var info = new CursorInfo { Size = (uint)sizeof(CursorInfo) };
@@ -224,7 +197,8 @@ internal sealed unsafe class CursorReplacer : IDisposable
             return (own, own != 0);
         }
 
-        return (info.Cursor, (info.Flags & CursorShowing) != 0 && (info.Flags & CursorSuppressed) == 0);
+        var showing = (info.Flags & CursorShowing) != 0 && (info.Flags & CursorSuppressed) == 0;
+        return (CursorHandle.Of(info.Cursor), showing);
     }
 
     /// <summary>A copy of the handles seen so far, safe to read from any thread.</summary>
@@ -268,11 +242,6 @@ internal sealed unsafe class CursorReplacer : IDisposable
         }
         catch (Exception e) {
             error ??= Report("circle frames", e);
-        }
-
-        // Active while one of ours shows, whether the game's call put it there or Lightmouse's.
-        if (IsOurs(GetCursor())) {
-            lastReplaced = clock.Elapsed.TotalSeconds;
         }
 
         LastError = error;
@@ -374,36 +343,12 @@ internal sealed unsafe class CursorReplacer : IDisposable
         var shown = GetCursor();
         if (shown != 0 && shown != osArrow && (shown == previous || IsGameArrow(shown))) {
             SetCursor(ours);
-            Trace.Add($"arrow {ours:X}");
+            Trace.Add($"arrow {Label(ours)}");
         }
 
         HardwareCursor.Destroy(previous);
         return true;
     }
-
-    // The game's arrow that our arrow stands in for: the last one it replaced, else the one the game uses.
-    private nint ArrowStandsFor() => oursStandsFor != 0 ? oursStandsFor : GameArrow != 0 ? GameArrow : osArrow;
-
-    // The game's cursor that one of ours stands in for; any other cursor as it is. Ours are our arrow, the current frame
-    // and the last frame Windows was given (it may be destroyed since: the game can still hand it back).
-    private nint GameCursorOf(nint handle)
-    {
-        if (handle == 0) {
-            return 0;
-        }
-
-        if (handle == ours) {
-            return ArrowStandsFor();
-        }
-
-        if (current is { } frame && frame.Handle == handle) {
-            return frame.Base;
-        }
-
-        return lastGiven is { } given && given.Handle == handle ? given.Base : handle;
-    }
-
-    private bool IsOurs(nint handle) => handle != 0 && (handle == ours || ShowsCircle(handle));
 
     // The circle as part of the cursor: show the frame for whatever cursor the game wants. A loop that repeats soon enough
     // is made once (on the worker thread) and kept; otherwise, and while fading, frames are made as they show.
@@ -420,19 +365,10 @@ internal sealed unsafe class CursorReplacer : IDisposable
             return;
         }
 
-        if (alpha <= 0f) {
+        var requested = lastRequested;
+        if (alpha <= 0f || requested == 0) {
             StopShowing(); // the loops made so far stay: the circle comes back
             LiveFrames = false;
-            return;
-        }
-
-        // The game hid its cursor. The frame showing stays ready, so the circle is in the cursor the moment the game
-        // shows it again (it may at once: after an interrupted camera turn the cursor was seen hidden in alternate
-        // frames); no new frames are made meanwhile.
-        var requested = lastRequested;
-        if (requested == 0) {
-            request = null;
-            fill = null;
             return;
         }
 
@@ -489,18 +425,14 @@ internal sealed unsafe class CursorReplacer : IDisposable
             current = new Frame(handle, @base, owned);
         }
 
-        // Windows shows the game's cursor, our arrow or the last frame it was given (even when that isn't the previous
-        // one): this one goes up instead. Not over Windows' arrow (Dalamud sets it over plugin windows every frame, and
-        // they would flicker) or a hidden cursor.
         var shown = GetCursor();
-        if (shown != handle && shown != 0 && shown != osArrow && (shown == @base || shown == old?.Handle || IsOurs(shown))) {
+        if (shown != handle && shown != 0 && shown != osArrow && (shown == old?.Handle || shown == @base || (shown == ours && ours != 0))) {
             SetCursor(handle);
-            lastGiven = current;
             FramesShown++;
-            Trace.Add($"show {handle:X}");
+            Trace.Add($"show {Label(handle)}");
         }
         else if (changed) {
-            Trace.Add($"frame {handle:X} waits ({Label(shown)} shows)");
+            Trace.Add($"frame {Label(handle)} waits ({Label(shown)} shows)");
         }
 
         if (changed && old is { Owned: true }) {
@@ -514,34 +446,25 @@ internal sealed unsafe class CursorReplacer : IDisposable
         fill = null;
         var pending = Interlocked.Exchange(ref published, null);
         if (pending is not null) {
-            HardwareCursor.Destroy(pending.Handle); // never shown
+            HardwareCursor.Destroy(pending.Handle);
         }
 
-        PutBackGameCursor();
         var frame = current;
-        if (frame is not null) {
-            Trace.Add("stop");
-        }
-
-        current = null;
-        if (frame is { Owned: true }) {
-            HardwareCursor.Destroy(frame.Handle);
-        }
-    }
-
-    // If Windows shows a frame with the circle (the current one or the last one given), the game's cursor it stands in
-    // for goes back up: our arrow for the game's arrow.
-    private void PutBackGameCursor()
-    {
-        var shown = GetCursor();
-        if (!ShowsCircle(shown)) {
+        if (frame is null) {
             return;
         }
 
-        var game = GameCursorOf(shown);
-        var back = replacing && ours != 0 && IsGameArrow(game) ? ours : game;
-        SetCursor(back);
-        Trace.Add($"put back {Label(back)}");
+        current = null;
+        Trace.Add("stop");
+        if (GetCursor() == frame.Handle) {
+            var back = replacing && ours != 0 && IsGameArrow(frame.Base) ? ours : frame.Base;
+            SetCursor(back);
+            Trace.Add($"put back {Label(back)}");
+        }
+
+        if (frame.Owned) {
+            HardwareCursor.Destroy(frame.Handle);
+        }
     }
 
     // The loop for this cursor and look, started if new. Loops for an old look or an old arrow are thrown away.
@@ -611,9 +534,6 @@ internal sealed unsafe class CursorReplacer : IDisposable
 
         if (current is { Owned: false } frame && Array.IndexOf(loop.Handles, frame.Handle) >= 0) {
             StopShowing();
-        }
-        else if (GetCursor() is var shown && shown != 0 && Array.IndexOf(loop.Handles, shown) >= 0) {
-            PutBackGameCursor(); // an older frame of this loop still showing
         }
 
         foreach (var handle in loop.Handles) {
@@ -770,57 +690,43 @@ internal sealed unsafe class CursorReplacer : IDisposable
     private bool IsGameArrow(nint handle) =>
         handle != 0 && handle != ours && (handle == osArrow || handle == GameArrow);
 
+    private bool IsOurs(nint handle) => handle != 0 && (handle == ours || handle == current?.Handle);
+
     private nint SetCursorDetour(nint cursor)
     {
-        var set = cursor;
+        cursor = CursorHandle.Of(cursor);
         try {
-            // One of ours handed back (the game may keep what GetCursor said, to put its cursor back after hiding it): it
-            // means the game's cursor it stood for.
-            var wanted = GameCursorOf(cursor);
-            if (wanted != cursor) {
-                HandedBack++;
-            }
+            if (!IsOurs(cursor)) {
+                lastRequested = cursor;
+                if (cursor != 0) {
+                    Calls++;
+                    var uiSaysArrow = UiSaysArrow();
+                    lock (learnerLock) {
+                        learner.Observe(cursor, uiSaysArrow);
+                    }
 
-            lastRequested = wanted;
-            set = wanted;
-            if (wanted != 0) {
-                Calls++;
-                var uiSaysArrow = UiSaysArrow();
-                lock (learnerLock) {
-                    learner.Observe(wanted, uiSaysArrow);
+                    if (current is { } frame && frame.Base == cursor) {
+                        Replaced++;
+                        lastReplaced = clock.Elapsed.TotalSeconds;
+                        Trace.Add($"game {Label(cursor)} as {Label(frame.Handle)}");
+                        return hook!.Original(frame.Handle);
+                    }
+
+                    if (replacing && ours != 0 && IsGameArrow(cursor)) {
+                        Replaced++;
+                        lastReplaced = clock.Elapsed.TotalSeconds;
+                        Trace.Add($"game {Label(cursor)} as {Label(ours)}");
+                        return hook!.Original(ours);
+                    }
                 }
-
-                set = StandInFor(wanted);
             }
         }
         catch (Exception e) {
             Service.Log.Error(e, "SetCursor detour failed");
         }
 
-        Trace.Add(set == cursor ? $"game {Label(cursor)}" : $"game {Label(cursor)} as {Label(set)}");
-
-        // The game gets its own cursor back, never one of ours to keep.
-        return GameCursorOf(hook!.Original(set));
-    }
-
-    // What Windows shows for one of the game's cursors: the frame with the circle made for it, our arrow, or itself.
-    private nint StandInFor(nint game)
-    {
-        if (current is { } frame && frame.Base == game) {
-            Replaced++;
-            lastReplaced = clock.Elapsed.TotalSeconds;
-            lastGiven = frame;
-            return frame.Handle;
-        }
-
-        if (replacing && ours != 0 && IsGameArrow(game)) {
-            Replaced++;
-            lastReplaced = clock.Elapsed.TotalSeconds;
-            oursStandsFor = game;
-            return ours;
-        }
-
-        return game;
+        Trace.Add($"game {Label(cursor)}");
+        return hook!.Original(cursor);
     }
 
     private static bool UiSaysArrow()
@@ -837,7 +743,7 @@ internal sealed unsafe class CursorReplacer : IDisposable
         }
 
         if (GetCursor() == ours) {
-            SetCursor(ArrowStandsFor());
+            SetCursor(GameArrow != 0 ? GameArrow : osArrow);
         }
 
         HardwareCursor.Destroy(ours);
