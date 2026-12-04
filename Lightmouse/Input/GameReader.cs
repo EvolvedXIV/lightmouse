@@ -18,6 +18,9 @@ public readonly record struct GameSnapshot
 
     // Mouse, from the game.
     public MouseButtonFlags ButtonsHeld { get; init; }
+
+    /// <summary>Windows says the left or right button is down.</summary>
+    public bool WindowsButtonDown { get; init; }
     public byte DragButtons { get; init; }
     public Vector2 GamePosition { get; init; }
     public bool GameWindowFocused { get; init; }
@@ -63,7 +66,10 @@ internal sealed unsafe class GameReader
         }
 
         var held = input->CursorInputs.MouseButtonHeldFlags;
-        var buttonHeld = (held & (MouseButtonFlags.LBUTTON | MouseButtonFlags.RBUTTON)) != 0;
+        // The game misses a button's release that happens in another window (alt-tab while turning the camera), and its
+        // flags then say held until the next click: the circle stayed where the turn began. Windows knows the buttons.
+        var windowsHeld = GetAsyncKeyState(VkLButton) < 0 || GetAsyncKeyState(VkRButton) < 0;
+        var buttonHeld = windowsHeld && (held & (MouseButtonFlags.LBUTTON | MouseButtonFlags.RBUTTON)) != 0;
         var atk = stage->AtkCursor;
         var position = ClientCursorPosition() ?? new Vector2(input->CursorInputs.PositionX, input->CursorInputs.PositionY);
 
@@ -102,6 +108,7 @@ internal sealed unsafe class GameReader
         {
             Valid = true,
             ButtonsHeld = held,
+            WindowsButtonDown = windowsHeld,
             DragButtons = input->CurrentMouseDragButtons,
             GamePosition = new Vector2(input->CursorInputs.PositionX, input->CursorInputs.PositionY),
             GameWindowFocused = input->CursorInputs.IsGameWindowFocused,
