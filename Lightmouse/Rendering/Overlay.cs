@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Textures;
@@ -13,11 +14,11 @@ namespace Lightmouse.Rendering;
 /// <summary>
 /// Draws the camera dot, and the circle whenever it isn't part of the hardware cursor (while the camera turns and the
 /// game hides its cursor, over plugin windows, when it is too big for a cursor, or if the game's cursor can't be
-/// changed), on ImGui's foreground draw list above the game and every plugin window. The circle is the cursor's kept
-/// frames (<see cref="CursorReplacer.Sprite"/>) as textures, so it looks the same and costs one image a frame; until a
-/// frame is kept (and for a circle too big for a cursor) ImGui draws its shapes instead. Drawn like this the circle trails
-/// a fast-moving pointer by a frame or more. Dalamud doesn't call it in cutscenes, in GPose or while the game's UI is
-/// hidden.
+/// changed), on ImGui's foreground draw list above the game and every plugin window; never around a hidden cursor.
+/// The circle is the cursor's kept frames (<see cref="CursorReplacer.Sprite"/>) as textures, so it looks the same and
+/// costs one image a frame; until a frame is kept (and for a circle too big for a cursor) ImGui draws its shapes
+/// instead. Drawn like this the circle trails a fast-moving pointer by a frame or more. Dalamud doesn't call it in
+/// cutscenes, in GPose or while the game's UI is hidden.
 /// </summary>
 internal sealed class Overlay : IDisposable
 {
@@ -42,6 +43,7 @@ internal sealed class Overlay : IDisposable
 
     public void Draw()
     {
+        drewCircle = "no";
         try {
             DrawInner();
         }
@@ -51,6 +53,21 @@ internal sealed class Overlay : IDisposable
                 loggedError = true;
             }
         }
+
+        TraceFrame();
+    }
+
+    // Testing builds: the frame's line in the debug window's trace, with the cursor showing as the overlay drew.
+    private string drewCircle = "no";
+
+    [Conditional("TESTING")]
+    private void TraceFrame()
+    {
+        var cursor = plugin.Cursor;
+        var (shown, showing) = CursorReplacer.WindowsCursor();
+        var own = cursor.Label(NativeMethods.GetCursor());
+        cursor.Trace.EndFrame($"game window's {own}, Windows {cursor.Label(shown)}{(showing ? string.Empty : " hidden")}, " +
+                              $"overlay circle {drewCircle}");
     }
 
     public void Dispose() => ForgetTextures();
@@ -67,14 +84,16 @@ internal sealed class Overlay : IDisposable
         var drawList = ImGui.GetForegroundDrawList();
         var rotating = snapshot.Rotating;
 
-        // Not when the cursor Windows shows has the circle in it already (any frame of ours, even an old one): drawn twice,
-        // the overlay's copy trails the pointer.
+        // While the camera turns, where the turn began. Otherwise around the pointer when a cursor shows without the
+        // circle (plugin windows, too big): not when the circle is in the cursor already (drawn twice, the overlay's copy
+        // trails the pointer), and not while the cursor is hidden.
         var alpha = plugin.Visibility.Alpha;
-        if (alpha > 0f && !plugin.Cursor.ShowsCircleNow()) {
+        if (alpha > 0f && (rotating || plugin.Cursor.CircleNeedsOverlay())) {
             // Read the mouse again right before drawing: closer to where the pointer is than the framework's read.
             var position = GameReader.ClientCursorPosition() ?? snapshot.Position;
             var inside = position.X >= 0f && position.Y >= 0f && position.X < viewport.Size.X && position.Y < viewport.Size.Y;
             if (inside || rotating) {
+                drewCircle = rotating ? "where the turn began" : "around the pointer";
                 var center = viewport.Pos + (rotating ? snapshot.Anchor : position);
                 var seconds = plugin.Clock.Elapsed.TotalSeconds;
                 if (DrawKept(drawList, center, config.Circle, seconds, alpha)) {

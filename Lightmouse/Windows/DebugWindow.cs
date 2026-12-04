@@ -52,6 +52,12 @@ internal sealed class DebugWindow : Window
         }
 
         ImGui.SameLine();
+        var frozen = plugin.Cursor.Trace.Frozen;
+        if (ImGui.Checkbox("Freeze the last frames", ref frozen)) {
+            plugin.Cursor.Trace.Frozen = frozen;
+        }
+
+        ImGui.SameLine();
         ImGui.TextDisabled("Paste it to whoever is fixing Lightmouse.");
 
         var signal = plugin.RotationSignal;
@@ -132,15 +138,21 @@ internal sealed class DebugWindow : Window
             return "hidden by its rules";
         }
 
-        if (c.ShowsCircleNow()) {
-            return "part of the cursor (kept frames, 30 a second)";
+        if (plugin.Reader.Current.Rotating) {
+            return "over the game where the turn began (the camera is turning)";
         }
 
         var (shown, showing) = CursorReplacer.WindowsCursor();
-        var why = plugin.Reader.Current.Rotating ? "the camera is turning, so the game hides its cursor"
-            : !Cursor.CursorComposer.Fits(circle) ? "too big for a cursor"
+        if (c.ShowsCircle(NativeMethods.GetCursor()) || (showing && c.ShowsCircle(shown))) {
+            return "part of the cursor (kept frames, 30 a second)";
+        }
+
+        if (!showing || shown == 0) {
+            return "nowhere: the cursor is hidden";
+        }
+
+        var why = !Cursor.CursorComposer.Fits(circle) ? "too big for a cursor"
             : c.OverlayOnly ? "that is chosen in this window"
-            : !showing || shown == 0 ? "no cursor is showing"
             : shown == c.OsArrow ? "Windows shows its own arrow (over a plugin window?)"
             : "no cursor frame is showing yet";
         var o = plugin.Overlay;
@@ -196,6 +208,14 @@ internal sealed class DebugWindow : Window
         sb.AppendLine("Situation");
         sb.AppendLine($"  combat {g.InCombat}, duty {g.InDuty}, PvP {g.InPvP}, weapon {g.WeaponDrawn}, still for {g.SecondsSinceMoved:0.0} s");
         sb.AppendLine($"  circle rules allow it: {plugin.Configuration.Circle.Rules.Allows(g)}");
+        sb.AppendLine();
+        var frozen = c.Trace.Frozen ? " (frozen)" : string.Empty;
+        sb.AppendLine($"Last {CursorTrace.Frames} frames, oldest first{frozen}: SetCursor calls by the game (\"as\": what " +
+                      "Windows was given instead) and by Lightmouse, then the cursor showing when the overlay drew");
+        foreach (var line in c.Trace.Lines()) {
+            sb.Append("  ").AppendLine(line);
+        }
+
         return sb.ToString();
     }
 

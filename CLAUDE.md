@@ -24,11 +24,13 @@ How it works:
   The game never gets one of our cursors to keep: the detour returns it its own cursor (SetCursor returns the one it
   replaces), and one of ours handed back (the current frame, our arrow, or the last frame Windows was given, kept even
   once destroyed) means the game's cursor it stood in for. Only one cursor shows at a time, so nothing older is kept.
-  In 1.0.0.0, after turning the camera and leaving the window or alt-tabbing, the user saw the circle twice (in the
-  cursor, plus the overlay trailing it) until a click. Likely cause, not confirmed: the game hides its cursor to turn
-  the camera, keeps the cursor that was showing (our frame) and sets it again later, and we took it for one of the
-  game's cursors. `Show` also replaces the last frame given when Windows still shows it, and the overlay also asks
-  Windows which cursor it shows (`GetCursorInfo`). 1.0.1.0 has these fixes; not yet seen in game.
+  **The doubled circle** (1.0.0.0 and 1.0.1.0, seen in game): after turning the camera and leaving the window or
+  alt-tabbing, the circle showed twice (in the cursor, plus the overlay trailing it) until a click. 1.0.1.0's debug
+  window showed that the game never handed one of our cursors back (so that theory was wrong). It also showed the
+  cursor hidden when the overlay drew, every other frame, and the overlay drew the circle in those frames. What hides
+  it is unknown (the game or Dalamud). 1.0.1.1 (not yet seen in game): the overlay never draws around a hidden cursor,
+  and while the game's cursor is hidden its frame stays ready, so the circle is back in the cursor at once. Testing
+  builds record each frame's cursor calls (`CursorTrace`) for the debug window, with a box to freeze them.
   Never read `Cursor.CursorNames`: in game its entries are not valid pointers, and `CStringPointer.ToString()` threw
   (NullReferenceException) in the framework update, which kept 0.1.0 and 0.1.1 from changing the cursor at all.
   `CursorReplacer.Update` and `Plugin.OnFrameworkUpdate` now run each part in its own try/catch.
@@ -65,7 +67,8 @@ How it works:
   other window, so its flags still said held (inferred, not confirmed).
 - **Overlay** (`Rendering/`): `CircleGeometry` (tested) gives each style's arcs and dots at a time; `OverlayRenderer`
   strokes them (glow, outline, colour) with ImGui. `Overlay` draws the dot, and the circle when Windows isn't showing a
-  cursor frame with it (camera turning, plugin windows, too big), on the foreground draw list. It draws the circle from
+  cursor frame with it (camera turning, plugin windows, too big), on the foreground draw list; never around a hidden
+  cursor. It draws the circle from
   the cursor's kept frames (`CursorReplacer.Sprite`) as textures, so it looks the same and costs one image a frame.
   With colour cycling each frame is two textures, `RecolorableFrame.Layers` (tested: exact): the other colours, then
   white tinted with the moment's colour. It asks the worker for any frame not kept yet (`WantCircleAt`) and draws
@@ -75,7 +78,8 @@ How it works:
 - `/lightmouse debug` (`Windows/DebugWindow.cs`), **testing builds only** (`#if TESTING`; the user wanted releases
   end-user focused, from 1.0.0.0): everything the game reports about the mouse, the handles the game passed to
   `SetCursor` (with "Use as arrow" to pick one for the session), the cursor slots, where the circle is drawn and why,
-  and overrides for the session (rotation signal, overlay only; nothing saved). "Copy to clipboard" for bug reports.
+  and overrides for the session (rotation signal, overlay only; nothing saved). "Copy to clipboard" for bug reports,
+  with the last 90 frames' cursor calls (`CursorTrace`, calls compiled out of releases; "Freeze" keeps them to read).
   In releases `/lightmouse` with any argument opens the settings.
 
 Saved settings store enums by number: new `CircleStyle`, `ArrowShape` etc. values go at the end.
