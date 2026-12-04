@@ -67,8 +67,10 @@ internal sealed class Overlay : IDisposable
         var drawList = ImGui.GetForegroundDrawList();
         var rotating = snapshot.Rotating;
 
+        // Not when the cursor Windows shows has the circle in it already (any frame of ours, even an old one): drawn twice,
+        // the overlay's copy trails the pointer.
         var alpha = plugin.Visibility.Alpha;
-        if (alpha > 0f && !plugin.Cursor.ShowsCircle(NativeMethods.GetCursor())) {
+        if (alpha > 0f && !plugin.Cursor.ShowsCircleNow()) {
             // Read the mouse again right before drawing: closer to where the pointer is than the framework's read.
             var position = GameReader.ClientCursorPosition() ?? snapshot.Position;
             var inside = position.X >= 0f && position.Y >= 0f && position.X < viewport.Size.X && position.Y < viewport.Size.Y;

@@ -21,6 +21,13 @@ How it works:
   hooks the game's `SetCursor` import (Dalamud hooks the same entry; they chain) and passes our handle instead of the
   game's arrow: Windows' `IDC_ARROW` ("Hardware Cursor: OS Standard") or the handle `ArrowLearner` (tested) sees used
   while `AtkCursor.Type` is Arrow. Null (hidden) and other cursors pass through. Not with the game's software cursor.
+  `StandIns` (tested) knows which of the game's cursors each of ours replaces: the detour returns the game its own
+  cursor (SetCursor returns the one it replaces) and takes one of ours handed back as the game's. In 1.0.0.0, after
+  turning the camera and leaving the window or alt-tabbing, the user saw the circle twice (in the cursor, plus the
+  overlay trailing it) until a click. Likely cause, not confirmed: the game hides its cursor to turn the camera, keeps
+  what SetCursor returned (our frame) and sets it again later, and we took it for one of the game's cursors. `Show`
+  replaces any of our cursors Windows still shows, not only the last frame, and the overlay asks Windows which cursor
+  it shows (`GetCursorInfo`). 1.0.1.0 has these fixes; not yet seen in game.
   Never read `Cursor.CursorNames`: in game its entries are not valid pointers, and `CStringPointer.ToString()` threw
   (NullReferenceException) in the framework update, which kept 0.1.0 and 0.1.1 from changing the cursor at all.
   `CursorReplacer.Update` and `Plugin.OnFrameworkUpdate` now run each part in its own try/catch.
@@ -52,6 +59,9 @@ How it works:
 - **Mouse state** (`Input/`): `GameReader` reads `UIInputData`, `Cursor`, `AtkStage.AtkCursor` and the conditions
   each framework update into a `GameSnapshot`; `RotationTracker` (tested) says the camera is turning when a button is
   held and the chosen rotation signal is on (default: the game hid its cursor), anchored where the button went down.
+  "Held" needs Windows to agree (`GetAsyncKeyState`, 1.0.1.0, not yet seen in game): in 1.0.0.0, after an alt-tab
+  while turning, the circle stayed where the turn began until a click. The game had missed the button's release in the
+  other window, so its flags still said held (inferred, not confirmed).
 - **Overlay** (`Rendering/`): `CircleGeometry` (tested) gives each style's arcs and dots at a time; `OverlayRenderer`
   strokes them (glow, outline, colour) with ImGui. `Overlay` draws the dot, and the circle when Windows isn't showing a
   cursor frame with it (camera turning, plugin windows, too big), on the foreground draw list. It draws the circle from

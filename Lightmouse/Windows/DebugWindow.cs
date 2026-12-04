@@ -120,7 +120,7 @@ internal sealed class DebugWindow : Window
     }
 
     // Where the circle is drawn at this moment, and why: the cursor's frames, or the overlay.
-    private string CircleNow(nint shown)
+    private string CircleNow()
     {
         var circle = plugin.Configuration.Circle;
         var c = plugin.Cursor;
@@ -132,15 +132,16 @@ internal sealed class DebugWindow : Window
             return "hidden by its rules";
         }
 
-        if (c.ShowsCircle(shown)) {
+        if (c.ShowsCircleNow()) {
             return "part of the cursor (kept frames, 30 a second)";
         }
 
+        var (shown, showing) = CursorReplacer.WindowsCursor();
         var why = plugin.Reader.Current.Rotating ? "the camera is turning, so the game hides its cursor"
             : !Cursor.CursorComposer.Fits(circle) ? "too big for a cursor"
             : c.OverlayOnly ? "that is chosen in this window"
+            : !showing || shown == 0 ? "no cursor is showing"
             : shown == c.OsArrow ? "Windows shows its own arrow (over a plugin window?)"
-            : shown == 0 ? "no cursor is showing"
             : "no cursor frame is showing yet";
         var o = plugin.Overlay;
         return $"over the game, because {why}: game frames from kept frames {o.KeptDraws} ({o.TexturesMade} textures), " +
@@ -160,10 +161,12 @@ internal sealed class DebugWindow : Window
         if (c.LastError is not null) {
             sb.AppendLine($"  error: {c.LastError}");
         }
-        var shown = NativeMethods.GetCursor();
-        sb.AppendLine($"  game asked for 0x{c.LastRequested:X}, Windows shows 0x{shown:X}{(c.ShowsCircle(shown) ? " (cursor with circle)" : shown == c.OurHandle && shown != 0 ? " (our arrow)" : string.Empty)}, window class cursor 0x{NativeMethods.GetClassLongPtr(Service.PluginInterface.UiBuilder.WindowHandlePtr, NativeMethods.GclpHCursor):X}");
+        var own = NativeMethods.GetCursor();
+        var (shown, showing) = CursorReplacer.WindowsCursor();
+        sb.AppendLine($"  game asked for 0x{c.LastRequested:X}, game window's cursor 0x{own:X}{Kind(own)}, Windows shows 0x{shown:X}{Kind(shown)}{(showing ? string.Empty : " (hidden)")}");
+        sb.AppendLine($"  window class cursor 0x{NativeMethods.GetClassLongPtr(Service.PluginInterface.UiBuilder.WindowHandlePtr, NativeMethods.GclpHCursor):X}, our cursors {c.StandInCount}, handed back by the game {c.HandedBack}");
         sb.AppendLine($"  circle frame 0x{c.FrameHandle:X}, frames shown {c.FramesShown}, circle alpha {plugin.Visibility.Alpha:0.00}");
-        sb.AppendLine($"  circle now: {CircleNow(shown)}");
+        sb.AppendLine($"  circle now: {CircleNow()}");
         sb.AppendLine($"  circle frames drawn {c.CirclesDrawn} (for the cursor only: each frame of a look's loop once), kept {c.CircleFrames?.ToString() ?? "none"}");
         sb.AppendLine($"  cursor frames made {c.FramesMade}, kept {c.CacheStats}");
         sb.AppendLine($"  frames made as they show: {(c.LiveFrames ? "yes (fading, colour cycling on a moving circle, or a slow speed)" : "no")}, overlay only {c.OverlayOnly}");
@@ -185,7 +188,7 @@ internal sealed class DebugWindow : Window
         sb.AppendLine($"  AtkCursor type {s.AtkType}, visible {s.AtkVisible}");
         sb.AppendLine();
         sb.AppendLine("Mouse");
-        sb.AppendLine($"  held {s.ButtonsHeld}, drag buttons {s.DragButtons}, focused {s.GameWindowFocused}");
+        sb.AppendLine($"  held {s.ButtonsHeld} (Windows: left or right {(s.WindowsButtonDown ? "down" : "up")}), drag buttons {s.DragButtons}, focused {s.GameWindowFocused}");
         sb.AppendLine($"  Windows {Fmt(s.Position)}, game {Fmt(s.GamePosition)}, ImGui {Fmt(ImGui.GetIO().MousePos)}, viewport at {Fmt(ImGui.GetMainViewport().Pos)}");
         sb.AppendLine($"  button held {s.ButtonHeld}, rotation signal {s.RotationSignal}, rotating {s.Rotating}, anchor {Fmt(s.Anchor)}");
         sb.AppendLine();
@@ -194,6 +197,12 @@ internal sealed class DebugWindow : Window
         sb.AppendLine($"  combat {g.InCombat}, duty {g.InDuty}, PvP {g.InPvP}, weapon {g.WeaponDrawn}, still for {g.SecondsSinceMoved:0.0} s");
         sb.AppendLine($"  circle rules allow it: {plugin.Configuration.Circle.Rules.Allows(g)}");
         return sb.ToString();
+    }
+
+    private string Kind(nint handle)
+    {
+        var c = plugin.Cursor;
+        return c.ShowsCircle(handle) ? " (cursor with circle)" : handle == c.OurHandle && handle != 0 ? " (our arrow)" : string.Empty;
     }
 
     private static string Fmt(Vector2 v) => $"({v.X:0},{v.Y:0})";
