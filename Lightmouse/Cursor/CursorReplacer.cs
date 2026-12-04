@@ -186,12 +186,16 @@ internal sealed unsafe class CursorReplacer : IDisposable
     public bool ShowsCircle(nint shown) => standIns.HasCircle(shown);
 
     /// <summary>
-    /// Whether the cursor Windows is showing right now has the circle drawn in: then the overlay must not draw it too.
-    /// Asks Windows which cursor it shows, not which cursor this thread set (GetCursor): a hidden cursor shows nothing.
-    /// Any thread.
+    /// Whether the cursor shows the circle right now, so the overlay must not draw it too: the game window's cursor
+    /// (GetCursor, what the pointer shows over the game) or the one Windows shows (GetCursorInfo) is one of our frames,
+    /// the current one or an older one. Never false where the game window's cursor alone says true.
     /// </summary>
     public bool ShowsCircleNow()
     {
+        if (standIns.HasCircle(GetCursor())) {
+            return true;
+        }
+
         var (shown, showing) = WindowsCursor();
         return showing && standIns.HasCircle(shown);
     }
