@@ -27,9 +27,11 @@ How it works:
   in the cursor plus the overlay trailing it. Compared as they came, Lightmouse didn't know its own cursor frame
   whenever bit 31 of its handle was set, so the overlay drew the circle too. The handles Windows hands out change, so
   it came and went, and looked tied to alt-tab and clicks. 1.0.1.1's per-frame trace showed it; 1.0.1.2 compares the
-  low 32 bits (not yet seen in game). 1.0.1.0 and 1.0.1.1 had chased other theories (the game keeping one of our
-  cursors, a stuck mouse button, a hidden cursor); that code is gone. Testing builds record each frame's cursor calls
-  (`CursorTrace`, compiled out of releases) for the debug window, with a box to freeze them.
+  low 32 bits (seen in game: no doubled circle, and its trace showed every `DA..0198` handle recognised as ours; the
+  overlay drew only for a frame or two while a new cursor's frame was made). 1.0.1.0 and 1.0.1.1 had chased other
+  theories (the game keeping one of our cursors, a stuck mouse button, a hidden cursor); that code is gone. Testing
+  builds record each frame's cursor calls (`CursorTrace`, compiled out of releases) for the debug window, with a box
+  to freeze them.
   Never read `Cursor.CursorNames`: in game its entries are not valid pointers, and `CStringPointer.ToString()` threw
   (NullReferenceException) in the framework update, which kept 0.1.0 and 0.1.1 from changing the cursor at all.
   `CursorReplacer.Update` and `Plugin.OnFrameworkUpdate` now run each part in its own try/catch.
