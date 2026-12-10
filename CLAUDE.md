@@ -21,6 +21,17 @@ How it works:
   hooks the game's `SetCursor` import (Dalamud hooks the same entry; they chain) and passes our handle instead of the
   game's arrow: Windows' `IDC_ARROW` ("Hardware Cursor: OS Standard") or the handle `ArrowLearner` (tested) sees used
   while `AtkCursor.Type` is Arrow. Null (hidden) and other cursors pass through. Not with the game's software cursor.
+  Cursor handles are compared by their low 32 bits (`CursorHandle`, tested): Windows keeps USER handles 32-bit and
+  hands the same cursor back sign-extended from `GetCursor`/`GetCursorInfo` (0xFFFFFFFFD3220198) but zero-extended from
+  `CreateIconIndirect` (0xD3220198). **The doubled circle** (1.0.0.0 to 1.0.1.1, seen in game): the circle showed twice,
+  in the cursor plus the overlay trailing it. Compared as they came, Lightmouse didn't know its own cursor frame
+  whenever bit 31 of its handle was set, so the overlay drew the circle too. The handles Windows hands out change, so
+  it came and went, and looked tied to alt-tab and clicks. 1.0.1.1's per-frame trace showed it; 1.0.1.2 compares the
+  low 32 bits (seen in game: no doubled circle, and its trace showed every `DA..0198` handle recognised as ours; the
+  overlay drew only for a frame or two while a new cursor's frame was made). 1.0.1.0 and 1.0.1.1 had chased other
+  theories (the game keeping one of our cursors, a stuck mouse button, a hidden cursor); that code is gone. Testing
+  builds record each frame's cursor calls (`CursorTrace`, compiled out of releases) for the debug window, with a box
+  to freeze them.
   Never read `Cursor.CursorNames`: in game its entries are not valid pointers, and `CStringPointer.ToString()` threw
   (NullReferenceException) in the framework update, which kept 0.1.0 and 0.1.1 from changing the cursor at all.
   `CursorReplacer.Update` and `Plugin.OnFrameworkUpdate` now run each part in its own try/catch.
@@ -64,7 +75,8 @@ How it works:
 - `/lightmouse debug` (`Windows/DebugWindow.cs`), **testing builds only** (`#if TESTING`; the user wanted releases
   end-user focused, from 1.0.0.0): everything the game reports about the mouse, the handles the game passed to
   `SetCursor` (with "Use as arrow" to pick one for the session), the cursor slots, where the circle is drawn and why,
-  and overrides for the session (rotation signal, overlay only; nothing saved). "Copy to clipboard" for bug reports.
+  and overrides for the session (rotation signal, overlay only; nothing saved). "Copy to clipboard" for bug reports,
+  with the last 90 frames' cursor calls (`CursorTrace`, calls compiled out of releases; "Freeze" keeps them to read).
   In releases `/lightmouse` with any argument opens the settings.
 
 Saved settings store enums by number: new `CircleStyle`, `ArrowShape` etc. values go at the end.

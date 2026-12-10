@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Textures;
@@ -42,6 +43,7 @@ internal sealed class Overlay : IDisposable
 
     public void Draw()
     {
+        drewCircle = "no";
         try {
             DrawInner();
         }
@@ -51,6 +53,21 @@ internal sealed class Overlay : IDisposable
                 loggedError = true;
             }
         }
+
+        TraceFrame();
+    }
+
+    // Testing builds: the frame's line in the debug window's trace, with the cursor showing as the overlay drew.
+    private string drewCircle = "no";
+
+    [Conditional("TESTING")]
+    private void TraceFrame()
+    {
+        var cursor = plugin.Cursor;
+        var own = cursor.Label(NativeMethods.GetCursor());
+        var (shown, showing) = CursorReplacer.WindowsCursor();
+        cursor.Trace.EndFrame($"game window's {own}, Windows {cursor.Label(shown)}{(showing ? string.Empty : " hidden")}, " +
+                              $"overlay circle {drewCircle}");
     }
 
     public void Dispose() => ForgetTextures();
@@ -73,6 +90,7 @@ internal sealed class Overlay : IDisposable
             var position = GameReader.ClientCursorPosition() ?? snapshot.Position;
             var inside = position.X >= 0f && position.Y >= 0f && position.X < viewport.Size.X && position.Y < viewport.Size.Y;
             if (inside || rotating) {
+                drewCircle = rotating ? "where the turn began" : "around the pointer";
                 var center = viewport.Pos + (rotating ? snapshot.Anchor : position);
                 var seconds = plugin.Clock.Elapsed.TotalSeconds;
                 if (DrawKept(drawList, center, config.Circle, seconds, alpha)) {

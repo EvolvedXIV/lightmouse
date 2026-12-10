@@ -63,11 +63,34 @@ internal static unsafe partial class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool GetIconInfo(nint icon, out IconInfo info);
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CursorInfo
+    {
+        public uint Size;
+        public uint Flags; // CursorShowing, CursorSuppressed
+        public nint Cursor;
+        public Point ScreenPosition;
+    }
+
+    public const uint CursorShowing = 0x1;
+    public const uint CursorSuppressed = 0x2;
+
     [LibraryImport("user32.dll")]
     public static partial nint SetCursor(nint cursor);
 
-    [LibraryImport("user32.dll")]
-    public static partial nint GetCursor();
+    [LibraryImport("user32.dll", EntryPoint = "GetCursor")]
+    private static partial nint GetCursorRaw();
+
+    /// <summary>
+    /// The cursor this thread set (the game window's, whether or not the mouse is over it), as its low 32 bits
+    /// (<see cref="CursorHandle.Of"/>): Windows returns it sign-extended.
+    /// </summary>
+    public static nint GetCursor() => CursorHandle.Of(GetCursorRaw());
+
+    /// <summary>The cursor Windows is showing, whichever window it belongs to, and whether it shows at all.</summary>
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetCursorInfo(ref CursorInfo info);
 
     /// <summary>IDC_ARROW: Windows' own arrow, which the game shows with "Hardware Cursor: OS Standard".</summary>
     public const int IdcArrow = 32512;

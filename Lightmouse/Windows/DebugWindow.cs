@@ -52,6 +52,12 @@ internal sealed class DebugWindow : Window
         }
 
         ImGui.SameLine();
+        var frozen = plugin.Cursor.Trace.Frozen;
+        if (ImGui.Checkbox("Freeze the last frames", ref frozen)) {
+            plugin.Cursor.Trace.Frozen = frozen;
+        }
+
+        ImGui.SameLine();
         ImGui.TextDisabled("Paste it to whoever is fixing Lightmouse.");
 
         var signal = plugin.RotationSignal;
@@ -120,7 +126,7 @@ internal sealed class DebugWindow : Window
     }
 
     // Where the circle is drawn at this moment, and why: the cursor's frames, or the overlay.
-    private string CircleNow(nint shown)
+    private string CircleNow()
     {
         var circle = plugin.Configuration.Circle;
         var c = plugin.Cursor;
@@ -132,6 +138,7 @@ internal sealed class DebugWindow : Window
             return "hidden by its rules";
         }
 
+        var shown = NativeMethods.GetCursor();
         if (c.ShowsCircle(shown)) {
             return "part of the cursor (kept frames, 30 a second)";
         }
@@ -160,10 +167,12 @@ internal sealed class DebugWindow : Window
         if (c.LastError is not null) {
             sb.AppendLine($"  error: {c.LastError}");
         }
-        var shown = NativeMethods.GetCursor();
-        sb.AppendLine($"  game asked for 0x{c.LastRequested:X}, Windows shows 0x{shown:X}{(c.ShowsCircle(shown) ? " (cursor with circle)" : shown == c.OurHandle && shown != 0 ? " (our arrow)" : string.Empty)}, window class cursor 0x{NativeMethods.GetClassLongPtr(Service.PluginInterface.UiBuilder.WindowHandlePtr, NativeMethods.GclpHCursor):X}");
+        var own = NativeMethods.GetCursor();
+        var (shown, showing) = CursorReplacer.WindowsCursor();
+        sb.AppendLine($"  game asked for 0x{c.LastRequested:X}, game window's cursor 0x{own:X}{Kind(own)}, Windows shows 0x{shown:X}{Kind(shown)}{(showing ? string.Empty : " (hidden)")}");
+        sb.AppendLine($"  window class cursor 0x{NativeMethods.GetClassLongPtr(Service.PluginInterface.UiBuilder.WindowHandlePtr, NativeMethods.GclpHCursor):X}");
         sb.AppendLine($"  circle frame 0x{c.FrameHandle:X}, frames shown {c.FramesShown}, circle alpha {plugin.Visibility.Alpha:0.00}");
-        sb.AppendLine($"  circle now: {CircleNow(shown)}");
+        sb.AppendLine($"  circle now: {CircleNow()}");
         sb.AppendLine($"  circle frames drawn {c.CirclesDrawn} (for the cursor only: each frame of a look's loop once), kept {c.CircleFrames?.ToString() ?? "none"}");
         sb.AppendLine($"  cursor frames made {c.FramesMade}, kept {c.CacheStats}");
         sb.AppendLine($"  frames made as they show: {(c.LiveFrames ? "yes (fading, colour cycling on a moving circle, or a slow speed)" : "no")}, overlay only {c.OverlayOnly}");
@@ -193,7 +202,21 @@ internal sealed class DebugWindow : Window
         sb.AppendLine("Situation");
         sb.AppendLine($"  combat {g.InCombat}, duty {g.InDuty}, PvP {g.InPvP}, weapon {g.WeaponDrawn}, still for {g.SecondsSinceMoved:0.0} s");
         sb.AppendLine($"  circle rules allow it: {plugin.Configuration.Circle.Rules.Allows(g)}");
+        sb.AppendLine();
+        var frozen = c.Trace.Frozen ? " (frozen)" : string.Empty;
+        sb.AppendLine($"Last {CursorTrace.Frames} frames, oldest first{frozen}: SetCursor calls by the game (\"as\": what " +
+                      "Windows was given instead) and by Lightmouse, then the cursor showing when the overlay drew");
+        foreach (var line in c.Trace.Lines()) {
+            sb.Append("  ").AppendLine(line);
+        }
+
         return sb.ToString();
+    }
+
+    private string Kind(nint handle)
+    {
+        var c = plugin.Cursor;
+        return c.ShowsCircle(handle) ? " (cursor with circle)" : handle == c.OurHandle && handle != 0 ? " (our arrow)" : string.Empty;
     }
 
     private static string Fmt(Vector2 v) => $"({v.X:0},{v.Y:0})";

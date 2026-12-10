@@ -47,7 +47,7 @@ internal static unsafe class HardwareCursor
                 MaskBitmap = mask,
                 ColorBitmap = color,
             };
-            var cursor = CreateIconIndirect(in info);
+            var cursor = CursorHandle.Of(CreateIconIndirect(in info));
             if (cursor == 0) {
                 Service.Log.Error($"CreateIconIndirect failed ({Marshal.GetLastPInvokeError()})");
             }
