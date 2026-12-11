@@ -5,14 +5,15 @@ A Dalamud plugin for FINAL FANTASY XIV. Build and test commands are in `README.m
 For Dalamud API knowledge, toolchain setup, gotchas and the release process, use the `dalamud-plugin` skill in
 [EvolvedXIV/dalamud_reference](https://github.com/EvolvedXIV/dalamud_reference): attach that repository to the
 session (it loads the skill automatically), or clone it and read `.claude/skills/dalamud-plugin/SKILL.md`.
-Record what you learn here in that skill, not in this repository.
+Record what you learn here in that skill, not in this repository, following its "Adding to this skill" rules: facts
+about the API in `reference/`, what this plugin built and why in `extras/`, one pull request there per session.
 
 `scripts/make_repo_json.py` and `.github/workflows/` have template copies in that skill (`templates/`, with the
 name replaced by `MyPlugin`). Keep both in step when changing either.
 
 Releases update this plugin's entry in `repo.json` in [EvolvedXIV/releases](https://github.com/EvolvedXIV/releases).
 The Release workflow does that with the `RELEASES_TOKEN` secret; without it, run the workflow with *Update repo.json*
-off and update `repo.json` through a PR on that repository (see the skill's `reference/release.md`).
+off and update `repo.json` through a PR on that repository (see the skill's `workflow/release.md`).
 
 How it works:
 
