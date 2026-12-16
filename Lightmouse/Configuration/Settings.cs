@@ -36,6 +36,19 @@ public enum RotationFilter
     OnlyWhileRotating,
 }
 
+/// <summary>What plays when the mouse is shaken.</summary>
+public enum ShakeEffectType
+{
+    /// <summary>Rays arc in from the screen's edges and break into sparks around the pointer.</summary>
+    Teraflare,
+
+    /// <summary>The screen dims, except a spotlight that closes in on the pointer.</summary>
+    Dim,
+
+    /// <summary>A ring starts outside the screen and shrinks onto the pointer.</summary>
+    ShrinkingCircle,
+}
+
 /// <summary>How camera rotation is recognised. Testing aid: the game's behaviour is not confirmed yet.</summary>
 public enum RotationSignal
 {
@@ -213,6 +226,64 @@ public sealed class CircleSettings
         OutlineWidth = other.OutlineWidth;
         FillColor = other.FillColor;
         Glow = other.Glow;
+    }
+}
+
+/// <summary>Shaking the mouse plays an effect that shows where the pointer is.</summary>
+[Serializable]
+public sealed class ShakeSettings
+{
+    public const int MinBackAndForths = 2;
+    public const int MaxBackAndForths = 6;
+    public const float MinWithin = 0.3f;
+    public const float MaxWithin = 1.2f;
+    public const float MinSwingSize = 0.02f;
+    public const float MaxSwingSize = 0.2f;
+    public const float MinCooldown = 0.5f;
+    public const float MaxCooldown = 5f;
+    public const int MinRays = 3;
+    public const int MaxRays = 16;
+    public const float MinFlightTime = 0.25f;
+    public const float MaxFlightTime = 1.5f;
+    public const float MaxSpread = 0.6f;
+
+    public bool Enabled = true;
+    public ShakeEffectType Effect = ShakeEffectType.Teraflare;
+
+    /// <summary>Sharp reversals of the pointer's direction that make a shake.</summary>
+    public int BackAndForths = 3;
+
+    /// <summary>Seconds the reversals must fall within.</summary>
+    public float Within = 0.6f;
+
+    /// <summary>How far each swing must go before it turns back, as a share of the screen's height.</summary>
+    public float SwingSize = 0.08f;
+
+    /// <summary>Seconds after one shake before another plays the effect again.</summary>
+    public float Cooldown = 1.5f;
+
+    /// <summary>Teraflare: how many rays.</summary>
+    public int Rays = 6;
+
+    /// <summary>Teraflare: seconds a ray takes from the edge of the screen to the pointer.</summary>
+    public float FlightTime = 0.6f;
+
+    /// <summary>Teraflare: seconds between the first ray's arrival and the last's.</summary>
+    public float Spread = 0.2f;
+
+    public void Sanitize()
+    {
+        if (!Enum.IsDefined(Effect)) {
+            Effect = ShakeEffectType.Teraflare;
+        }
+
+        BackAndForths = Math.Clamp(BackAndForths, MinBackAndForths, MaxBackAndForths);
+        Within = CursorSettings.Clamp(Within, MinWithin, MaxWithin, 0.6f);
+        SwingSize = CursorSettings.Clamp(SwingSize, MinSwingSize, MaxSwingSize, 0.08f);
+        Cooldown = CursorSettings.Clamp(Cooldown, MinCooldown, MaxCooldown, 1.5f);
+        Rays = Math.Clamp(Rays, MinRays, MaxRays);
+        FlightTime = CursorSettings.Clamp(FlightTime, MinFlightTime, MaxFlightTime, 0.6f);
+        Spread = CursorSettings.Clamp(Spread, 0f, MaxSpread, 0.2f);
     }
 }
 

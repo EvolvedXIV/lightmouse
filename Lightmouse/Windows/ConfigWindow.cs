@@ -12,7 +12,7 @@ using Lightmouse.Rendering;
 
 namespace Lightmouse.Windows;
 
-/// <summary>The settings window: one tab each for the cursor, the camera dot and the circle, each with a preview.</summary>
+/// <summary>The settings window: one tab each for the cursor, the camera dot, the circle and shaking the mouse.</summary>
 internal sealed class ConfigWindow : Window, IDisposable
 {
     private static readonly (ArrowShape Value, string Name)[] Shapes =
@@ -39,6 +39,13 @@ internal sealed class ConfigWindow : Window, IDisposable
         (RotationFilter.Either, "Show either way"),
         (RotationFilter.NotWhileRotating, "Hide while turning the camera"),
         (RotationFilter.OnlyWhileRotating, "Show only while turning the camera"),
+    ];
+
+    private static readonly (ShakeEffectType Value, string Name)[] ShakeEffects =
+    [
+        (ShakeEffectType.Dim, "Dim the screen"),
+        (ShakeEffectType.ShrinkingCircle, "Shrinking circle"),
+        (ShakeEffectType.Teraflare, "Teraflare"),
     ];
 
     private static readonly Vector4 DarkBackground = new(0.11f, 0.1f, 0.19f, 1f);
@@ -108,6 +115,12 @@ internal sealed class ConfigWindow : Window, IDisposable
                 using (var tab = ImRaii.TabItem("Circle")) {
                     if (tab) {
                         changed |= DrawCircleTab();
+                    }
+                }
+
+                using (var tab = ImRaii.TabItem("Shake")) {
+                    if (tab) {
+                        changed |= DrawShakeTab();
                     }
                 }
             }
@@ -324,6 +337,60 @@ internal sealed class ConfigWindow : Window, IDisposable
         }
 
         drawList.PopClipRect();
+    }
+
+    private bool DrawShakeTab()
+    {
+        var s = config.Shake;
+        var changed = ImGui.Checkbox("Shake the mouse to find it", ref s.Enabled);
+        Widgets.HelpMarker("Move the mouse quickly back and forth: an effect over the whole screen shows where the pointer is. " +
+                           "Clicks go through it.");
+
+        using (ImRaii.Disabled(!s.Enabled)) {
+            changed |= Widgets.EnumCombo("Effect", ref s.Effect, ShakeEffects);
+            Widgets.HelpMarker(s.Effect switch
+            {
+                ShakeEffectType.Dim => "The screen dims, except a spotlight that closes in on the pointer.",
+                ShakeEffectType.ShrinkingCircle => "A ring starts outside the screen and shrinks onto the pointer.",
+                _ => "Rays arc in from the edges of the screen and break into sparks around the pointer.",
+            });
+
+            Widgets.SectionHeader("Trigger");
+            changed |= Widgets.SliderInt("Back-and-forths", ref s.BackAndForths, ShakeSettings.MinBackAndForths,
+                                         ShakeSettings.MaxBackAndForths);
+            Widgets.HelpMarker("How many times the mouse has to change direction.");
+            changed |= Widgets.Slider("Within", ref s.Within, ShakeSettings.MinWithin, ShakeSettings.MaxWithin, "%.2f s");
+            Widgets.HelpMarker("All the back-and-forths within this time.");
+            var swing = s.SwingSize * 100f;
+            if (Widgets.Slider("Swing size", ref swing, ShakeSettings.MinSwingSize * 100f, ShakeSettings.MaxSwingSize * 100f, "%.0f%%")) {
+                s.SwingSize = swing / 100f;
+                changed = true;
+            }
+
+            Widgets.HelpMarker("How far each swing has to go before it turns back: higher needs a wider shake.");
+            changed |= Widgets.Slider("Cooldown", ref s.Cooldown, ShakeSettings.MinCooldown, ShakeSettings.MaxCooldown, "%.1f s");
+            Widgets.HelpMarker("The shortest time from one effect to the next.");
+
+            if (s.Effect == ShakeEffectType.Teraflare) {
+                Widgets.SectionHeader("Teraflare");
+                changed |= Widgets.SliderInt("Rays", ref s.Rays, ShakeSettings.MinRays, ShakeSettings.MaxRays);
+                changed |= Widgets.Slider("Flight time", ref s.FlightTime, ShakeSettings.MinFlightTime, ShakeSettings.MaxFlightTime,
+                                          "%.2f s");
+                Widgets.HelpMarker("How long a ray takes from the edge of the screen to the pointer.");
+                changed |= Widgets.Slider("Spread of arrivals", ref s.Spread, 0f, ShakeSettings.MaxSpread, "%.2f s");
+                Widgets.HelpMarker("Time from the first ray's arrival to the last's.");
+            }
+        }
+
+        ImGui.Spacing();
+        if (ImGui.Button("Play it now")) {
+            plugin.Shake.PlayNow();
+        }
+
+        ImGui.SameLine();
+        ImGui.TextDisabled("Plays the effect around the pointer.");
+        ImGui.TextDisabled("Dalamud hides it in cutscenes, in GPose and while the game's UI is hidden.");
+        return changed;
     }
 
     private bool DrawRules(VisibilityRules rules)

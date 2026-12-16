@@ -203,6 +203,15 @@ internal sealed class DebugWindow : Window
         sb.AppendLine($"  combat {g.InCombat}, duty {g.InDuty}, PvP {g.InPvP}, weapon {g.WeaponDrawn}, still for {g.SecondsSinceMoved:0.0} s");
         sb.AppendLine($"  circle rules allow it: {plugin.Configuration.Circle.Rules.Allows(g)}");
         sb.AppendLine();
+        var shake = plugin.Shake;
+        var shakeSettings = plugin.Configuration.Shake;
+        sb.AppendLine("Shake");
+        sb.AppendLine($"  {(shakeSettings.Enabled ? "on" : "off")}, effect {shakeSettings.Effect}, reversals in the window " +
+                      $"{shake.Reversals} of {shakeSettings.BackAndForths}, played {shake.Played}, now " +
+                      $"{(shake.Playing is { } playing ? $"{playing.GetType().Name} at {playing.Age:0.00} s" : "nothing")}");
+        sb.AppendLine($"  game window in front {NativeMethods.GetForegroundWindow() == Service.PluginInterface.UiBuilder.WindowHandlePtr}, " +
+                      $"additive blending {(Rendering.AdditiveBlend.Available ? "on" : "unavailable (drawn normally)")}");
+        sb.AppendLine();
         var frozen = c.Trace.Frozen ? " (frozen)" : string.Empty;
         sb.AppendLine($"Last {CursorTrace.Frames} frames, oldest first{frozen}: SetCursor calls by the game (\"as\": what " +
                       "Windows was given instead) and by Lightmouse, then the cursor showing when the overlay drew");

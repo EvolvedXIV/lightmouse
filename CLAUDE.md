@@ -73,11 +73,33 @@ How it works:
   `OverlayRenderer`'s shapes meanwhile, and always for a circle too big for a cursor. `CircleVisibility` (tested)
   fades it by `VisibilityRules` (in `Configuration/Settings.cs`, tested): situations combine with OR, the camera and
   movement filters with AND.
+- **Shake to find it** (`Shake/`, from 1.1.0.0; designed in a browser mock-up with the user, not yet seen in game):
+  - `ShakeOverlay` (in `UiBuilder.Draw`, before `Overlay`, so the circle and dot stay on top) feeds `ShakeDetector`
+    (tested) the pointer each frame while the game window is in front, the pointer is over it and the camera isn't
+    turning. A shake is `BackAndForths` reversals of more than 120 degrees, each after a swing of `SwingSize` × the
+    screen's height, within `Within` seconds; then `Cooldown`.
+  - Effects (`ShakeEffects.cs`, tested), simulation only: `TeraflareEffect` (the user's design, after Bahamut's
+    Teraflare in T13), `DimEffect` (a spotlight closing in), `CircleEffect` (a ring shrinking from off the screen).
+    The look is fixed at the user's picks in the mock-up: colour 255,221,0, 4 px wide, 6 px glow, 20% dim, 65%
+    randomness; sizes are for a 1080-pixel-tall screen and scale with it. The user chose which settings players get
+    (the Shake tab): effect, trigger, and for Teraflare the rays, flight time and spread of arrivals.
+  - Rays (`RayPaths`, tested): each is one arc or an S of two, from 24 px off the top, a side or the bottom, never
+    straight, never tighter than 0.34 × the height (the user: about a third), at most two turns. When the pointer
+    moves, a ray keeps the arc it is on and re-aims its last one at the pointer, as tight as it takes: rays never miss
+    (the user's rule; tested with a pointer that jumps or keeps moving). A ray's whole path stays lit (the user: tail
+    100%), brightest at its head. After the hit the trail fades where it is: the user did not want its end ever to
+    show (the mock-up's trail drained into the impact, so its end ran across the screen). Where a ray hits the
+    invisible shield, 46 px from the pointer, a glow and sparks in its colour; the shield itself is never drawn.
+  - `ShakePicture` (tested) turns a frame into triangles: strips with a width and colour at every point (ImGui strokes
+    a line in one colour), soft glows, the dim's rings. `ShakeRenderer` copies them to the foreground draw list, the
+    light with additive blending (`AdditiveBlend`, copied from job-gauge-evolved). To look at frames without the game:
+    `LIGHTMOUSE_PREVIEW_DIR=/tmp/x dotnet test Lightmouse.Tests -c Release --filter ShakePreviews`.
 - `/lightmouse debug` (`Windows/DebugWindow.cs`), **testing builds only** (`#if TESTING`; the user wanted releases
   end-user focused, from 1.0.0.0): everything the game reports about the mouse, the handles the game passed to
   `SetCursor` (with "Use as arrow" to pick one for the session), the cursor slots, where the circle is drawn and why,
-  and overrides for the session (rotation signal, overlay only; nothing saved). "Copy to clipboard" for bug reports,
-  with the last 90 frames' cursor calls (`CursorTrace`, calls compiled out of releases; "Freeze" keeps them to read).
-  In releases `/lightmouse` with any argument opens the settings.
+  the shake detector's count and the effect playing, and overrides for the session (rotation signal, overlay only;
+  nothing saved). "Copy to clipboard" for bug reports, with the last 90 frames' cursor calls (`CursorTrace`, calls
+  compiled out of releases; "Freeze" keeps them to read). In releases `/lightmouse` with any argument opens the
+  settings.
 
-Saved settings store enums by number: new `CircleStyle`, `ArrowShape` etc. values go at the end.
+Saved settings store enums by number: new `CircleStyle`, `ArrowShape`, `ShakeEffectType` etc. values go at the end.

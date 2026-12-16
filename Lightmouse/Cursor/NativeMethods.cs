@@ -111,6 +111,10 @@ internal static unsafe partial class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool ScreenToClient(nint window, ref Point point);
 
+    /// <summary>The window the user is working in (keyboard focus), or 0.</summary>
+    [LibraryImport("user32.dll")]
+    public static partial nint GetForegroundWindow();
+
     [LibraryImport("user32.dll")]
     public static partial nint GetDC(nint window);
 

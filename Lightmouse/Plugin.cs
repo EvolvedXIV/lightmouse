@@ -35,6 +35,7 @@ public sealed class Plugin : IDalamudPlugin
     internal GameReader Reader { get; } = new();
     internal CursorReplacer Cursor { get; }
     internal Overlay Overlay { get; }
+    internal ShakeOverlay Shake { get; }
     internal CircleVisibility Visibility { get; } = new();
 
     /// <summary>What tells that the camera is turning; only testing builds' debug window changes it, for the session.</summary>
@@ -50,6 +51,7 @@ public sealed class Plugin : IDalamudPlugin
         Configuration = PluginConfiguration.Load();
         Cursor = new CursorReplacer(Clock);
         Overlay = new Overlay(this);
+        Shake = new ShakeOverlay(this);
 
         configWindow = new ConfigWindow(this);
         windowSystem.AddWindow(configWindow);
@@ -60,6 +62,7 @@ public sealed class Plugin : IDalamudPlugin
 
         Service.Framework.Update += OnFrameworkUpdate;
         pluginInterface.UiBuilder.Draw += windowSystem.Draw;
+        pluginInterface.UiBuilder.Draw += Shake.Draw; // before the overlay, so the circle and the dot show above it
         pluginInterface.UiBuilder.Draw += Overlay.Draw;
         pluginInterface.UiBuilder.OpenConfigUi += configWindow.Toggle;
         pluginInterface.UiBuilder.OpenMainUi += configWindow.Toggle;
@@ -77,6 +80,7 @@ public sealed class Plugin : IDalamudPlugin
         Service.CommandManager.RemoveHandler(Command);
 
         Service.PluginInterface.UiBuilder.Draw -= Overlay.Draw;
+        Service.PluginInterface.UiBuilder.Draw -= Shake.Draw;
         Service.PluginInterface.UiBuilder.Draw -= windowSystem.Draw;
         Service.PluginInterface.UiBuilder.OpenConfigUi -= configWindow.Toggle;
         Service.PluginInterface.UiBuilder.OpenMainUi -= configWindow.Toggle;
@@ -86,6 +90,7 @@ public sealed class Plugin : IDalamudPlugin
         configWindow.SaveIfNeeded(force: true);
         configWindow.Dispose();
         Overlay.Dispose();
+        AdditiveBlend.Dispose();
 
         // Unhook and give the game its own arrow back, on the game window's thread (SetCursor works per thread).
         try {
