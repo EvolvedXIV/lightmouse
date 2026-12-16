@@ -2,7 +2,7 @@
   "Author": "EvolvedXIV",
   "Name": "Lightmouse",
   "Punchline": "You shall not lose track of your mouse.",
-  "Description": "Makes the mouse cursor easy to follow. Recolour, resize and reshape the game's arrow: it stays a real hardware cursor, so it moves without lag. An animated circle around the cursor (ring, pulse, ripple, comet and more) can show always, or only when you want it: in combat, in duties, or for a few seconds after the mouse moves. While you turn the camera, a dot marks where the hidden cursor is.\n\nOpen the settings with /lightmouse.",
+  "Description": "Makes the mouse cursor easy to follow. Recolour, resize and reshape the game's arrow: it stays a real hardware cursor, so it moves without lag. An animated circle around the cursor (ring, pulse, ripple, comet and more) can show always, or only when you want it: in combat, in duties, or after the mouse moves. While you turn the camera, a dot marks the hidden cursor. Lost it? Shake the mouse to find it.\n\nOpen the settings with /lightmouse.",
   "InternalName": "Lightmouse",
   "RepoUrl": "https://github.com/EvolvedXIV/lightmouse",
   "IconUrl": "https://raw.githubusercontent.com/EvolvedXIV/lightmouse/main/images/icon.png",

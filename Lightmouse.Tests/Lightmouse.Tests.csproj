@@ -27,6 +27,10 @@
         <Compile Include="../Lightmouse/Rendering/CircleRaster.cs" Link="Plugin/CircleRaster.cs" />
         <Compile Include="../Lightmouse/Rendering/CircleVisibility.cs" Link="Plugin/CircleVisibility.cs" />
         <Compile Include="../Lightmouse/Rendering/ColorMath.cs" Link="Plugin/ColorMath.cs" />
+        <Compile Include="../Lightmouse/Shake/RayPaths.cs" Link="Plugin/RayPaths.cs" />
+        <Compile Include="../Lightmouse/Shake/ShakeDetector.cs" Link="Plugin/ShakeDetector.cs" />
+        <Compile Include="../Lightmouse/Shake/ShakeEffects.cs" Link="Plugin/ShakeEffects.cs" />
+        <Compile Include="../Lightmouse/Shake/ShakePicture.cs" Link="Plugin/ShakePicture.cs" />
     </ItemGroup>
 
     <ItemGroup>

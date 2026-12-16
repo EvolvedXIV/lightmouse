@@ -18,6 +18,10 @@ follow.
 - **When the circle shows.** Always, or only in combat, out of combat, in a duty, in PvP or with your weapon drawn (any
   of those ticked); hidden while turning the camera, or only then; and optionally only for a few seconds after the
   mouse moves. Dalamud hides it in cutscenes, in GPose and while the game's UI is hidden.
+- **Shake to find it.** Lost the pointer? Shake the mouse quickly back and forth: rays of light arc in from the edges of
+  the screen and break into sparks around it (*Teraflare*), a ring shrinks onto it, or the screen dims around it. Clicks
+  go through the effect. In the *Shake* tab: the effect, how many back-and-forths within how long, how wide each swing,
+  the cooldown, and for Teraflare the number of rays, their flight time and the spread of their arrivals.
 
 Open the settings with `/lightmouse`.
 
