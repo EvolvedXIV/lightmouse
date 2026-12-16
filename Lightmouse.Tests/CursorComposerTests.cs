@@ -10,6 +10,14 @@ using Xunit.Abstractions;
 
 namespace Lightmouse.Tests;
 
+/// <summary>
+/// Tests that time themselves run alone, after the others: run alongside the shake tests, a frame of Prism took 18.8 ms
+/// instead of under 15 on a GitHub runner.
+/// </summary>
+[CollectionDefinition("Timing", DisableParallelization = true)]
+public class TimingCollection;
+
+[Collection("Timing")]
 public class CursorComposerTests
 {
     private static readonly Vector4 Red = new(1f, 0f, 0f, 1f);

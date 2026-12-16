@@ -9,6 +9,7 @@ using Xunit.Abstractions;
 
 namespace Lightmouse.Tests;
 
+[Collection("Timing")]
 public class CircleSpriteTests
 {
     private readonly ITestOutputHelper output;
