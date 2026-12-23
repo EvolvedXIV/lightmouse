@@ -73,7 +73,8 @@ How it works:
   `OverlayRenderer`'s shapes meanwhile, and always for a circle too big for a cursor. `CircleVisibility` (tested)
   fades it by `VisibilityRules` (in `Configuration/Settings.cs`, tested): situations combine with OR, the camera and
   movement filters with AND.
-- **Shake to find it** (`Shake/`, from 1.1.0.0; designed in a browser mock-up with the user, not yet seen in game):
+- **Shake to find it** (`Shake/`, from 1.1.0.0; designed in a browser mock-up with the user; seen in game: it played,
+  too often in fights, and 1.1.0.1 reworks the trigger; the look not yet reported):
   - `ShakeOverlay` (in `UiBuilder.Draw`, before `Overlay`, so the circle and dot stay on top) feeds `ShakeDetector`
     (tested) the pointer each frame while the game window is in front, the pointer is over it, the camera isn't
     turning and no mouse button is held (a click starts the count again). A swing ends where the pointer has come back
