@@ -250,13 +250,13 @@ public sealed class ShakeSettings
     public bool Enabled = true;
     public ShakeEffectType Effect = ShakeEffectType.Teraflare;
 
-    /// <summary>Sharp reversals of the pointer's direction that make a shake.</summary>
+    /// <summary>Swings back and forth that make a shake, each ending where the pointer turns back.</summary>
     public int BackAndForths = 3;
 
-    /// <summary>Seconds the reversals must fall within.</summary>
+    /// <summary>Seconds the swings' turns must fall within.</summary>
     public float Within = 0.6f;
 
-    /// <summary>How far each swing must go before it turns back, as a share of the screen's height.</summary>
+    /// <summary>How far the swings must go on average before they turn back, as a share of the screen's height.</summary>
     public float SwingSize = 0.08f;
 
     /// <summary>Seconds after one shake before another plays the effect again.</summary>

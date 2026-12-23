@@ -73,11 +73,24 @@ How it works:
   `OverlayRenderer`'s shapes meanwhile, and always for a circle too big for a cursor. `CircleVisibility` (tested)
   fades it by `VisibilityRules` (in `Configuration/Settings.cs`, tested): situations combine with OR, the camera and
   movement filters with AND.
-- **Shake to find it** (`Shake/`, from 1.1.0.0; designed in a browser mock-up with the user, not yet seen in game):
+- **Shake to find it** (`Shake/`, from 1.1.0.0; designed in a browser mock-up with the user; seen in game: it played,
+  too often in fights, and 1.1.0.1 reworks the trigger; the look not yet reported):
   - `ShakeOverlay` (in `UiBuilder.Draw`, before `Overlay`, so the circle and dot stay on top) feeds `ShakeDetector`
-    (tested) the pointer each frame while the game window is in front, the pointer is over it and the camera isn't
-    turning. A shake is `BackAndForths` reversals of more than 120 degrees, each after a swing of `SwingSize` × the
-    screen's height, within `Within` seconds; then `Cooldown`.
+    (tested) the pointer each frame while the game window is in front, the pointer is over it, the camera isn't
+    turning and no mouse button is held (a click starts the count again). A swing ends where the pointer has come back
+    a quarter of the swing size from its farthest point (wobbles aren't turns). The last `BackAndForths` swings are a
+    shake when they turned within `Within` seconds, each went back at least 150 degrees from the one before, the
+    swings each way head within 20 degrees and are at least 60% of each other's length (the swing that opens a run
+    may be shorter: shakes start mid-way), and they average at least `SwingSize` × the screen's height with none under
+    half the average; then `Cooldown`. Pauses don't matter (the user: someone looking for the pointer may stop between
+    swings).
+  - **Fight false triggers** (1.1.0.0, reported in game): 1.1.0.0 counted a turn of more than 120 degrees after any
+    swing of `SwingSize`, so only every other swing was measured. 120 px one way and 3 px back, four times, fired;
+    so did quick moves between targets with a small correction at each (tests replay both). A simulation of fight
+    movement (flicks between the party list, hotbars and the field, with overshoots, corrections and clicks) went from
+    about 100 false triggers an hour to none, and from 500 to 11 with no pause at 30% of the stops; smooth, jittery,
+    sloppy and stop-at-each-turn shakes all still fired. A 0.1 s pause rule was tried and dropped: it broke shakes
+    with a stop at each turn, and clicks do its job. Not yet seen in game.
   - Effects (`ShakeEffects.cs`, tested), simulation only: `TeraflareEffect` (the user's design, after Bahamut's
     Teraflare in T13), `DimEffect` (a spotlight closing in), `CircleEffect` (a ring shrinking from off the screen).
     The look is fixed at the user's picks in the mock-up: colour 255,221,0, 4 px wide, 6 px glow, 20% dim, 65%

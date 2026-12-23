@@ -206,8 +206,8 @@ internal sealed class DebugWindow : Window
         var shake = plugin.Shake;
         var shakeSettings = plugin.Configuration.Shake;
         sb.AppendLine("Shake");
-        sb.AppendLine($"  {(shakeSettings.Enabled ? "on" : "off")}, effect {shakeSettings.Effect}, reversals in the window " +
-                      $"{shake.Reversals} of {shakeSettings.BackAndForths}, played {shake.Played}, now " +
+        sb.AppendLine($"  {(shakeSettings.Enabled ? "on" : "off")}, effect {shakeSettings.Effect}, swings in a row " +
+                      $"{shake.Swings} of {shakeSettings.BackAndForths}, played {shake.Played}, now " +
                       $"{(shake.Playing is { } playing ? $"{playing.GetType().Name} at {playing.Age:0.00} s" : "nothing")}");
         sb.AppendLine($"  game window in front {NativeMethods.GetForegroundWindow() == Service.PluginInterface.UiBuilder.WindowHandlePtr}, " +
                       $"additive blending {(Rendering.AdditiveBlend.Available ? "on" : "unavailable (drawn normally)")}");

@@ -358,7 +358,7 @@ internal sealed class ConfigWindow : Window, IDisposable
             Widgets.SectionHeader("Trigger");
             changed |= Widgets.SliderInt("Back-and-forths", ref s.BackAndForths, ShakeSettings.MinBackAndForths,
                                          ShakeSettings.MaxBackAndForths);
-            Widgets.HelpMarker("How many times the mouse has to change direction.");
+            Widgets.HelpMarker("How many times the mouse has to change direction, going back and forth. A click starts the count again.");
             changed |= Widgets.Slider("Within", ref s.Within, ShakeSettings.MinWithin, ShakeSettings.MaxWithin, "%.2f s");
             Widgets.HelpMarker("All the back-and-forths within this time.");
             var swing = s.SwingSize * 100f;
@@ -367,7 +367,8 @@ internal sealed class ConfigWindow : Window, IDisposable
                 changed = true;
             }
 
-            Widgets.HelpMarker("How far each swing has to go before it turns back: higher needs a wider shake.");
+            Widgets.HelpMarker("How far the swings have to go, on average, before they turn back: higher needs a wider shake. " +
+                               "One long swing can't make up for short ones.");
             changed |= Widgets.Slider("Cooldown", ref s.Cooldown, ShakeSettings.MinCooldown, ShakeSettings.MaxCooldown, "%.1f s");
             Widgets.HelpMarker("The shortest time from one effect to the next.");
 

@@ -13,13 +13,13 @@ public class ShakeDetectorTests
 {
     private const int Fps = 60;
 
-    private static int Run(Func<double, Vector2> path, double seconds, ShakeSettings? settings = null)
+    private static int Run(Func<double, Vector2> path, double seconds, ShakeSettings? settings = null, int fps = Fps)
     {
         settings ??= new ShakeSettings();
         var detector = new ShakeDetector();
         var fired = 0;
-        for (var i = 0; i < (int)Math.Round(seconds * Fps); i++) {
-            var t = i / (double)Fps;
+        for (var i = 0; i < (int)Math.Round(seconds * fps); i++) {
+            var t = i / (double)fps;
             if (detector.Update(path(t), t, 1080f, settings)) {
                 fired++;
             }
@@ -29,6 +29,35 @@ public class ShakeDetectorTests
     }
 
     private static Vector2 At(double x, double y) => new((float)x, (float)y);
+
+    // A path from a point through others: a quick move to each (minimum jerk) taking its time, then a pause there.
+    private static Func<double, Vector2> Path(Vector2 from, params (float X, float Y, double Move, double Pause)[] legs) => t =>
+    {
+        var at = from;
+        foreach (var (x, y, move, pause) in legs) {
+            var to = new Vector2(x, y);
+            if (t < move) {
+                var u = t / move;
+                return at + (to - at) * (float)(u * u * u * (10 - 15 * u + 6 * u * u));
+            }
+
+            (t, at) = (t - move, to);
+            if (t < pause) {
+                return at;
+            }
+
+            t -= pause;
+        }
+
+        return at;
+    };
+
+    // Back and forth along x from 600 at y 540: each swing goes by the next step (pixels, + right), in its time.
+    private static Func<double, Vector2> Swings(double move, double pause, params float[] steps)
+    {
+        var x = 600f;
+        return Path(new Vector2(x, 540), [.. steps.Select(step => (x += step, 540f, move, pause))]);
+    }
 
     [Fact]
     public void AShakeFiresOnce() => Assert.Equal(1, Run(t => At(960 + 150 * Math.Sin(t * Math.Tau * 4), 540), 1.0));
@@ -56,7 +85,7 @@ public class ShakeDetectorTests
         var fired = false;
         for (var i = 0; i < 60; i++) {
             if (i == 15) {
-                detector.Reset(); // two reversals so far (at 1/16 and 3/16 s)
+                detector.Reset(); // two turns so far (at 1/16 and 3/16 s)
             }
 
             var t = i / (double)Fps;
@@ -67,6 +96,80 @@ public class ShakeDetectorTests
         }
 
         Assert.True(fired, "shaking on after the reset fires");
+    }
+
+    [Fact]
+    public void FlicksWithSmallCorrectionsDoNot() =>
+        // Quick moves round a square, each overshooting its target by 15 px and coming back to it, without a pause: 1.1.0.0
+        // counted each correction as a back-and-forth after a long swing, and fired.
+        Assert.Equal(0, Run(Path(new Vector2(960, 540),
+                                 (960, 225, 0.12, 0), (960, 240, 0.05, 0), (1275, 240, 0.12, 0), (1260, 240, 0.05, 0),
+                                 (1260, 555, 0.12, 0), (1260, 540, 0.05, 0), (945, 540, 0.12, 0), (960, 540, 0.05, 0)), 1.5));
+
+    [Fact]
+    public void TinySwingsBackDoNot() =>
+        // 120 px one way and only 3 px back, four times: only the swings one way reach the swing size. 1.1.0.0 counted a
+        // turn after each long swing, however little came back, and fired.
+        Assert.Equal(0, Run(Path(new Vector2(300, 540), (420, 540, 0.1, 0), (417, 540, 0.04, 0), (537, 540, 0.1, 0),
+                                 (534, 540, 0.04, 0), (654, 540, 0.1, 0), (651, 540, 0.04, 0), (771, 540, 0.1, 0),
+                                 (768, 540, 0.04, 0)), 1.0));
+
+    [Fact]
+    public void OneLongSwingCantMakeUpForShortOnes() =>
+        // 300 px right and 60 back, again and again: the swings average well over the swing size (86 px here), but the
+        // short ones are under half the average. 1.1.0.0 measured only the swings before the turns it counted, and fired.
+        Assert.Equal(0, Run(Swings(0.1, 0, 300, -60, 300, -60, 300, -60, 300), 1.5));
+
+    [Fact]
+    public void SwingsAverageTheSwingSize() =>
+        // 120 px one way and 60 px the other: the 60s are under the swing size, the average (100 px) isn't.
+        Assert.Equal(1, Run(Swings(0.1, 0, 120, -60, 120, -60, 120), 1.5));
+
+    [Fact]
+    public void ShortSwingsOnAverageDoNot() =>
+        // 90 px one way and 60 px the other: three swings in a row average 70 or 80 px, under the swing size (86 px).
+        // 1.1.0.0 fired: only the 90s had to reach it.
+        Assert.Equal(0, Run(Swings(0.1, 0, 90, -60, 90, -60, 90, -60, 90), 1.5));
+
+    [Fact]
+    public void PausesAtTheTurnsDontMatter() =>
+        // Quick 200 px swings with a stop of 0.12 s at each end.
+        Assert.Equal(1, Run(Swings(0.12, 0.12, 200, -200, 200, -200), 1.5));
+
+    [Fact]
+    public void AShakeFromTheMiddleFiresAfterThreeSwings() =>
+        // Half a swing out first, as when shaking about where the pointer was: it may be shorter than the swings after it.
+        // 1.1.0.0 needed another swing.
+        Assert.Equal(1, Run(Swings(0.1, 0, 60, -120, 120, -60), 1.0));
+
+    [Fact]
+    public void SwingsTheSameWayMustBeAlike() =>
+        // Back and forth, but the swings each way go 220 px and 100 px by turns. 1.1.0.0 fired.
+        Assert.Equal(0, Run(Swings(0.1, 0, 220, -100, 100, -220, 220, -100, 100, -220), 1.5));
+
+    [Fact]
+    public void AZigzagThatTurnsDoesNot()
+    {
+        // Each 200 px swing heads 160 degrees from the one before (back, roughly), so the swings each way turn by 40
+        // degrees from one to the next: not back and forth along one line. 1.1.0.0 fired.
+        var at = new Vector2(960, 540);
+        var legs = new List<(float, float, double, double)>();
+        for (var k = 0; k < 8; k++) {
+            var heading = k * 160 * Math.PI / 180;
+            at += 200 * new Vector2((float)Math.Cos(heading), (float)Math.Sin(heading));
+            legs.Add((at.X, at.Y, 0.1, 0));
+        }
+
+        Assert.Equal(0, Run(Path(new Vector2(960, 540), [.. legs]), 1.5));
+    }
+
+    [Fact]
+    public void WobblesDontBreakAShake()
+    {
+        // Up to 3 px of jitter every frame at 144 frames a second: steps back at the turns, which aren't turns.
+        var noise = new Random(1);
+        Assert.Equal(1, Run(t => At(960 + 60 * Math.Sin(t * Math.Tau * 3) + 3 * (2 * noise.NextDouble() - 1),
+                                    540 + 3 * (2 * noise.NextDouble() - 1)), 1.0, fps: 144));
     }
 }
 

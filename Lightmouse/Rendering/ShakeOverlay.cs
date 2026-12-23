@@ -9,8 +9,8 @@ namespace Lightmouse.Rendering;
 /// <summary>
 /// Watches for a shake of the mouse each frame and plays the chosen effect over the game, on ImGui's foreground draw
 /// list: above the game and every plugin window, and clicks go through it. Only while the game window is in front, the
-/// pointer is over it and the camera isn't turning. Dalamud doesn't call this in cutscenes, in GPose or while the game's
-/// UI is hidden.
+/// pointer is over it and the camera isn't turning. A mouse button held (a click) starts the count of swings again: a
+/// click is never part of a shake. Dalamud doesn't call this in cutscenes, in GPose or while the game's UI is hidden.
 /// </summary>
 internal sealed class ShakeOverlay
 {
@@ -27,8 +27,8 @@ internal sealed class ShakeOverlay
     /// <summary>The effect playing now, if any.</summary>
     public ShakeEffect? Playing { get; private set; }
 
-    /// <summary>Reversals of direction counted within the trigger's time window.</summary>
-    public int Reversals => detector.Reversals;
+    /// <summary>Swings back and forth in the current run.</summary>
+    public int Swings => detector.Swings;
 
     /// <summary>Effects played since the plugin started.</summary>
     public int Played { get; private set; }
@@ -69,11 +69,11 @@ internal sealed class ShakeOverlay
         var over = pointer.X >= 0f && pointer.Y >= 0f && pointer.X < screen.X && pointer.Y < screen.Y;
         var inFront = NativeMethods.GetForegroundWindow() == Service.PluginInterface.UiBuilder.WindowHandlePtr;
         var shaken = false;
-        if (settings.Enabled && Playing is null && snapshot.Valid && inFront && over && !snapshot.Rotating) {
+        if (settings.Enabled && Playing is null && snapshot.Valid && inFront && over && !snapshot.Rotating && snapshot.ButtonsHeld == 0) {
             shaken = detector.Update(pointer, now, screen.Y, settings);
         }
         else {
-            detector.Reset(); // a shake while an effect plays doesn't count towards the next
+            detector.Reset(); // a click is never part of a shake, and shaking while an effect plays doesn't count towards the next
         }
 
         if ((shaken || playNow) && Playing is null && screen.X > 0f && screen.Y > 0f) {
