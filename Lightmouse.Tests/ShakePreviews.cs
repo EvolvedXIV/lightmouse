@@ -17,10 +17,12 @@ public class ShakePreviews
     private static readonly Vector2 Screen = new(1920, 1080);
     private static readonly Vector2 Pointer = new(760, 470);
 
-    private static ShakeEffect Run(ShakeEffectType type, double seconds, Func<double, Vector2>? move = null)
+    private static ShakeEffect Run(ShakeEffectType type, double seconds, Func<double, Vector2>? move = null, ShakeSettings? settings = null)
     {
         move ??= _ => Pointer;
-        var fx = ShakeEffect.Create(new ShakeSettings { Effect = type }, Screen, move(0), new Random(5));
+        settings ??= new ShakeSettings();
+        settings.Effect = type;
+        var fx = ShakeEffect.Create(settings, Screen, move(0), new Random(5));
         for (var t = 1 / 60.0; t <= seconds + 1e-9; t += 1 / 60.0) {
             fx.Update(1 / 60.0, move(t));
         }
@@ -74,21 +76,23 @@ public class ShakePreviews
         }
 
         Directory.CreateDirectory(dir);
-        var frames = new (string Name, ShakeEffectType Type, double Seconds)[]
+        var frames = new (string Name, ShakeEffectType Type, double Seconds, ShakeSettings? Settings)[]
         {
-            ("teraflare-1-flight", ShakeEffectType.Teraflare, 0.4),
-            ("teraflare-2-hits", ShakeEffectType.Teraflare, 0.7),
-            ("teraflare-3-fading", ShakeEffectType.Teraflare, 0.95),
-            ("teraflare-4-sparks", ShakeEffectType.Teraflare, 1.15),
-            ("circle-1", ShakeEffectType.ShrinkingCircle, 0.12),
-            ("circle-2", ShakeEffectType.ShrinkingCircle, 0.35),
-            ("circle-3", ShakeEffectType.ShrinkingCircle, 0.6),
-            ("dim-1", ShakeEffectType.Dim, 0.15),
-            ("dim-2", ShakeEffectType.Dim, 0.7),
+            ("teraflare-1-flight", ShakeEffectType.Teraflare, 0.4, null),
+            ("teraflare-2-hits", ShakeEffectType.Teraflare, 0.7, null),
+            ("teraflare-3-fading", ShakeEffectType.Teraflare, 0.95, null),
+            ("teraflare-4-sparks", ShakeEffectType.Teraflare, 1.15, null),
+            ("circle-1", ShakeEffectType.ShrinkingCircle, 0.12, null),
+            ("circle-2", ShakeEffectType.ShrinkingCircle, 0.35, null),
+            ("circle-3", ShakeEffectType.ShrinkingCircle, 0.6, null),
+            ("dim-1", ShakeEffectType.Dim, 0.15, null),
+            ("dim-2", ShakeEffectType.Dim, 0.7, null),
+            ("dim-3-dark-wide", ShakeEffectType.Dim, 0.7, new ShakeSettings { DimStrength = 0.8f, DimCircleSize = 0.3f }),
+            ("dim-4-light-small-slow", ShakeEffectType.Dim, 0.6, new ShakeSettings { DimStrength = 0.2f, DimCircleSize = 0.08f, DimCloseTime = 1.2f }),
         };
         var picture = new ShakePicture();
-        foreach (var (name, type, seconds) in frames) {
-            var fx = Run(type, seconds);
+        foreach (var (name, type, seconds, settings) in frames) {
+            var fx = Run(type, seconds, settings: settings);
             picture.Build(fx, Vector2.Zero);
             var canvas = new Canvas((int)Screen.X, (int)Screen.Y);
             canvas.Draw(picture.Dim, additive: false);

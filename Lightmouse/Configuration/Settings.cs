@@ -246,6 +246,12 @@ public sealed class ShakeSettings
     public const float MinFlightTime = 0.25f;
     public const float MaxFlightTime = 1.5f;
     public const float MaxSpread = 0.6f;
+    public const float MinDimCloseTime = 0.1f;
+    public const float MaxDimCloseTime = 1.5f;
+    public const float MinDimCircleSize = 0.05f;
+    public const float MaxDimCircleSize = 0.5f;
+    public const float MinDimStrength = 0.1f;
+    public const float MaxDimStrength = 1f;
 
     public bool Enabled = true;
     public ShakeEffectType Effect = ShakeEffectType.Teraflare;
@@ -271,6 +277,15 @@ public sealed class ShakeSettings
     /// <summary>Teraflare: seconds between the first ray's arrival and the last's.</summary>
     public float Spread = 0.2f;
 
+    /// <summary>Dim the screen: seconds the dim takes to close in from the screen's edges to the circle round the pointer.</summary>
+    public float DimCloseTime = 0.45f;
+
+    /// <summary>Dim the screen: the clear circle round the pointer, across, as a share of the screen's height.</summary>
+    public float DimCircleSize = 1f / 6f;
+
+    /// <summary>Dim the screen: how dark the screen gets outside the circle, 0 to 1.</summary>
+    public float DimStrength = 0.4f;
+
     public void Sanitize()
     {
         if (!Enum.IsDefined(Effect)) {
@@ -284,6 +299,9 @@ public sealed class ShakeSettings
         Rays = Math.Clamp(Rays, MinRays, MaxRays);
         FlightTime = CursorSettings.Clamp(FlightTime, MinFlightTime, MaxFlightTime, 0.6f);
         Spread = CursorSettings.Clamp(Spread, 0f, MaxSpread, 0.2f);
+        DimCloseTime = CursorSettings.Clamp(DimCloseTime, MinDimCloseTime, MaxDimCloseTime, 0.45f);
+        DimCircleSize = CursorSettings.Clamp(DimCircleSize, MinDimCircleSize, MaxDimCircleSize, 1f / 6f);
+        DimStrength = CursorSettings.Clamp(DimStrength, MinDimStrength, MaxDimStrength, 0.4f);
     }
 }
 

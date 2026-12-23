@@ -372,6 +372,28 @@ internal sealed class ConfigWindow : Window, IDisposable
             changed |= Widgets.Slider("Cooldown", ref s.Cooldown, ShakeSettings.MinCooldown, ShakeSettings.MaxCooldown, "%.1f s");
             Widgets.HelpMarker("The shortest time from one effect to the next.");
 
+            if (s.Effect == ShakeEffectType.Dim) {
+                Widgets.SectionHeader("Dim the screen");
+                changed |= Widgets.Slider("Closing time", ref s.DimCloseTime, ShakeSettings.MinDimCloseTime, ShakeSettings.MaxDimCloseTime,
+                                          "%.2f s");
+                Widgets.HelpMarker("How long the dim takes to close in from the edges of the screen to the circle around the pointer.");
+                var size = s.DimCircleSize * 100f;
+                if (Widgets.Slider("Circle size", ref size, ShakeSettings.MinDimCircleSize * 100f, ShakeSettings.MaxDimCircleSize * 100f,
+                                   "%.0f%%")) {
+                    s.DimCircleSize = size / 100f;
+                    changed = true;
+                }
+
+                Widgets.HelpMarker("How wide the clear circle around the pointer is, across.");
+                var strength = s.DimStrength * 100f;
+                if (Widgets.Slider("Dim", ref strength, ShakeSettings.MinDimStrength * 100f, ShakeSettings.MaxDimStrength * 100f, "%.0f%%")) {
+                    s.DimStrength = strength / 100f;
+                    changed = true;
+                }
+
+                Widgets.HelpMarker("How dark the rest of the screen gets: higher is darker.");
+            }
+
             if (s.Effect == ShakeEffectType.Teraflare) {
                 Widgets.SectionHeader("Teraflare");
                 changed |= Widgets.SliderInt("Rays", ref s.Rays, ShakeSettings.MinRays, ShakeSettings.MaxRays);
