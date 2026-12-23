@@ -95,7 +95,9 @@ How it works:
     Teraflare in T13), `DimEffect` (a spotlight closing in), `CircleEffect` (a ring shrinking from off the screen).
     The look is fixed at the user's picks in the mock-up: colour 255,221,0, 4 px wide, 6 px glow, 20% dim, 65%
     randomness; sizes are for a 1080-pixel-tall screen and scale with it. The user chose which settings players get
-    (the Shake tab): effect, trigger, and for Teraflare the rays, flight time and spread of arrivals.
+    (the Shake tab): effect, trigger, for Teraflare the rays, flight time and spread of arrivals, and (asked for in
+    1.1.0.2) for Dim the closing time, the clear circle's diameter (a percentage of the screen's height, like the swing
+    size) and how dark. The Dim defaults keep 1.1.0.0's look: 0.45 s, 1/6 of the height (180 px at 1080), 40%.
   - Rays (`RayPaths`, tested): each is one arc or an S of two, from 24 px off the top, a side or the bottom, never
     straight, never tighter than 0.34 × the height (the user: about a third), at most two turns. When the pointer
     moves, a ray keeps the arc it is on and re-aims its last one at the pointer, as tight as it takes: rays never miss

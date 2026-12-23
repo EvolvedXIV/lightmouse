@@ -64,7 +64,7 @@ public abstract class ShakeEffect
 
     public static ShakeEffect Create(ShakeSettings settings, Vector2 screen, Vector2 pointer, Random rand) => settings.Effect switch
     {
-        ShakeEffectType.Dim => new DimEffect(screen, pointer),
+        ShakeEffectType.Dim => new DimEffect(settings, screen, pointer),
         ShakeEffectType.ShrinkingCircle => new CircleEffect(screen, pointer),
         _ => new TeraflareEffect(settings, screen, pointer, rand),
     };
@@ -450,30 +450,35 @@ public sealed class CircleEffect : ShakeEffect
     }
 }
 
-/// <summary>The screen dims, except a spotlight on the pointer that closes in from outside the screen; it holds, then fades.</summary>
+/// <summary>
+/// The screen dims, except a spotlight on the pointer that closes in from outside the screen; it holds, then fades. The
+/// player sets how long it takes to close in (<see cref="ShakeSettings.DimCloseTime"/>), the clear circle it closes to
+/// (<see cref="ShakeSettings.DimCircleSize"/> × the screen's height across) and how dark the rest gets
+/// (<see cref="ShakeSettings.DimStrength"/>).
+/// </summary>
 public sealed class DimEffect : ShakeEffect
 {
-    public const float Strength = 0.4f;
-    public const float HoleRadius = 90f;
-    public const double CloseTime = 0.45;
     public const double HoldTime = 0.6;
     public const double FadeTime = 0.4;
 
+    private readonly float strength;
+    private readonly double closeTime;
     private readonly float start;
     private readonly float end;
 
-    public DimEffect(Vector2 screen, Vector2 pointer) : base(screen, pointer)
+    public DimEffect(ShakeSettings settings, Vector2 screen, Vector2 pointer) : base(screen, pointer)
     {
-        end = HoleRadius * Scale;
-        start = FarthestCorner(pointer) + 8f;
+        (strength, closeTime) = (settings.DimStrength, settings.DimCloseTime);
+        end = settings.DimCircleSize * screen.Y / 2f;
+        start = MathF.Max(FarthestCorner(pointer) + 8f, end);
         Dim = new DimLook(0f, start, start * 1.25f, start * 1.8f);
     }
 
     protected override void Step(double dt)
     {
-        var hole = end + (start - end) * MathF.Pow(1f - Clamp01(Age / CloseTime), 3f);
-        var fade = 1f - Clamp01((Age - CloseTime - HoldTime) / FadeTime);
-        Dim = new DimLook(Strength * Clamp01(Age / 0.15) * fade, hole, hole * 1.25f, hole * 1.8f);
+        var hole = end + (start - end) * MathF.Pow(1f - Clamp01(Age / closeTime), 3f);
+        var fade = 1f - Clamp01((Age - closeTime - HoldTime) / FadeTime);
+        Dim = new DimLook(strength * Clamp01(Age / 0.15) * fade, hole, hole * 1.25f, hole * 1.8f);
         Finished = fade <= 0f;
     }
 }

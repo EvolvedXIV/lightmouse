@@ -395,20 +395,46 @@ public class ShakeEffectTests
     public void TheSpotlightClosesInHoldsAndFades()
     {
         var pointer = new Vector2(1500, 200);
-        var fx = new DimEffect(Screen, pointer);
+        var settings = new ShakeSettings();
+        var fx = new DimEffect(settings, Screen, pointer);
         var corner = Vector2.Distance(pointer, new Vector2(0, 1080));
         Assert.True(fx.Dim.Clear > corner, "the spotlight starts on the screen");
         var strongest = 0f;
         while (!fx.Finished) {
             fx.Update(1 / 60.0, pointer);
             strongest = MathF.Max(strongest, fx.Dim.Alpha);
-            Assert.InRange(fx.Dim.Alpha, 0f, DimEffect.Strength);
+            Assert.InRange(fx.Dim.Alpha, 0f, 0.4f);
         }
 
-        Assert.Equal(DimEffect.Strength, strongest, 0.001f);
-        Assert.Equal(DimEffect.HoleRadius, fx.Dim.Clear, 0.01f);
+        // The defaults keep 1.1.0.0's look: 40% dim, a clear circle 180 px across on a 1080-pixel-tall screen, 0.45 s.
+        Assert.Equal(0.4f, strongest, 0.001f);
+        Assert.Equal(90f, fx.Dim.Clear, 0.01f);
         Assert.Equal(0f, fx.Dim.Alpha);
         Assert.InRange(fx.Age, 1.4, 1.5);
+    }
+
+    [Fact]
+    public void TheSpotlightFollowsItsSettings()
+    {
+        var screen = new Vector2(2560, 1440);
+        var pointer = new Vector2(600, 900);
+        var settings = new ShakeSettings { DimCloseTime = 1.0f, DimCircleSize = 0.3f, DimStrength = 0.8f };
+        var fx = new DimEffect(settings, screen, pointer);
+        var radius = 0.3f * 1440 / 2;
+        var strongest = 0f;
+        while (!fx.Finished) {
+            fx.Update(1 / 60.0, pointer);
+            strongest = MathF.Max(strongest, fx.Dim.Alpha);
+            if (fx.Age < 0.95) {
+                Assert.True(fx.Dim.Clear > radius + 0.01f, $"closed in early, at {fx.Age:0.00} s");
+            }
+            else if (fx.Age > 1.0 + 1e-9) {
+                Assert.Equal(radius, fx.Dim.Clear, 0.01f);
+            }
+        }
+
+        Assert.Equal(0.8f, strongest, 0.001f);
+        Assert.InRange(fx.Age, 1.95, 2.05); // closing, then 0.6 s held and 0.4 s fading
     }
 
     [Fact]
@@ -436,8 +462,15 @@ public class ShakeEffectTests
     [Fact]
     public void SettingsAreClamped()
     {
-        var s = new ShakeSettings { BackAndForths = 99, Within = float.NaN, SwingSize = -1, Rays = 1, FlightTime = 9, Effect = (ShakeEffectType)42 };
+        var s = new ShakeSettings
+        {
+            BackAndForths = 99, Within = float.NaN, SwingSize = -1, Rays = 1, FlightTime = 9, Effect = (ShakeEffectType)42,
+            DimCloseTime = 0, DimCircleSize = 5, DimStrength = float.NaN,
+        };
         s.Sanitize();
+        Assert.Equal(ShakeSettings.MinDimCloseTime, s.DimCloseTime);
+        Assert.Equal(ShakeSettings.MaxDimCircleSize, s.DimCircleSize);
+        Assert.Equal(0.4f, s.DimStrength);
         Assert.Equal(ShakeSettings.MaxBackAndForths, s.BackAndForths);
         Assert.Equal(0.6f, s.Within);
         Assert.Equal(ShakeSettings.MinSwingSize, s.SwingSize);

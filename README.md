@@ -22,8 +22,9 @@ follow.
   the screen and break into sparks around it (*Teraflare*), a ring shrinks onto it, or the screen dims around it. Clicks
   go through the effect. Moving about in a fight doesn't set it off: a shake is swings back and forth along one line,
   wide enough on average, the swings each way alike, with no click in between. In the *Shake* tab: the effect, how
-  many back-and-forths within how long, how wide the swings on average, the cooldown, and for Teraflare the number of
-  rays, their flight time and the spread of their arrivals.
+  many back-and-forths within how long, how wide the swings on average, the cooldown; for Teraflare the number of
+  rays, their flight time and the spread of their arrivals; for *Dim the screen* how quickly it closes in, the size of
+  the clear circle around the pointer and how dark the rest gets.
 
 Open the settings with `/lightmouse`.
 
